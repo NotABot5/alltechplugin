@@ -1,0 +1,236 @@
+import com.intellij.openapi.editor.colors.TextAttributesKey;
+import com.intellij.openapi.project.Project;
+import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.xdebugger.*;
+import com.intellij.xdebugger.frame.*;
+import com.intellij.xdebugger.frame.presentation.XValuePresentation;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import javax.swing.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class DebuggerTracker {
+
+    public static void attach(Project project) {
+        project.getMessageBus().connect().subscribe(
+                XDebuggerManager.TOPIC,
+                new XDebuggerManagerListener() {
+                    @Override
+                    public void processStarted(@NotNull XDebugProcess debugProcess) {
+                        XDebugSession session = debugProcess.getSession();
+                        attachToSession(session);
+                    }
+                }
+        );
+
+        XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
+        if (currentSession != null) {
+            attachToSession(currentSession);
+            System.out.println("Attached to current debug session");
+        } else {
+            System.out.println("No current session, waiting for debug to start...");
+        }
+    }
+
+    private static void attachToSession(XDebugSession session) {
+        session.addSessionListener(new XDebugSessionListener() {
+            @Override
+            public void sessionPaused() {
+                String timestamp = String.valueOf(System.currentTimeMillis());
+                captureVariables(session, timestamp);
+            }
+
+            @Override
+            public void sessionResumed() {
+                String timestamp = String.valueOf(System.currentTimeMillis());
+                TimelineLogger.log("{\"event\":\"resumed\",\"timestamp\":" + timestamp + "}");
+            }
+
+            @Override
+            public void sessionStopped() {
+                String timestamp = String.valueOf(System.currentTimeMillis());
+                TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + timestamp + "}");
+            }
+        });
+    }
+
+    private static void captureVariables(XDebugSession session, String timestamp) {
+        XStackFrame frame = session.getCurrentStackFrame();
+        if (frame == null) {
+            TimelineLogger.log("{\"event\":\"paused\",\"timestamp\":" + timestamp + ",\"variables\":[]}");
+            System.out.println("No stack frame available");
+            return;
+        }
+
+        List<String> variableEntries = Collections.synchronizedList(new ArrayList<>());
+
+        frame.computeChildren(new XCompositeNode() {
+            @Override
+            public void addChildren(@NotNull XValueChildrenList children, boolean last) {
+                int childCount = children.size();
+                System.out.println("Found " + childCount + " variables");
+
+                if (childCount == 0) {
+                    logResults(timestamp, variableEntries);
+                    return;
+                }
+
+                AtomicInteger remaining = new AtomicInteger(childCount);
+
+                for (int i = 0; i < childCount; i++) {
+                    String name = children.getName(i);
+                    XValue value = children.getValue(i);
+
+                    String escapedName = escapeJson(name);
+
+                    value.computePresentation(new XValueNode() {
+                        @Override
+                        public void setPresentation(@Nullable Icon icon,
+                                                    @NotNull XValuePresentation presentation,
+                                                    boolean hasChildren) {
+                            final StringBuilder valueText = new StringBuilder();
+                            presentation.renderValue(new XValuePresentation.XValueTextRenderer() {
+                                @Override
+                                public void renderValue(@NotNull String value) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderValue(@NotNull String value, @Nullable TextAttributesKey key) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderStringValue(@NotNull String value) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderStringValue(@NotNull String value, @Nullable String additionalSpecialCharsToHighlight, int maxLength) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderNumericValue(@NotNull String value) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderKeywordValue(@NotNull String value) {
+                                    valueText.append(value);
+                                }
+
+                                @Override
+                                public void renderError(@NotNull String error) {
+                                    valueText.append("ERROR: ").append(error);
+                                }
+
+                                @Override
+                                public void renderSpecialSymbol(@NotNull String symbol) {
+                                    valueText.append(symbol);
+                                }
+
+                                @Override
+                                public void renderComment(@NotNull String comment) {
+                                    valueText.append(comment);
+                                }
+                            });
+
+                            String valueStr = escapeJson(valueText.toString());
+                            String typeStr = escapeJson(presentation.getType());
+
+                            variableEntries.add("{\"name\":\"" + escapedName +
+                                    "\",\"type\":\"" + typeStr +
+                                    "\",\"value\":\"" + valueStr + "\"}");
+
+                            // Check if this was the last variable
+                            if (remaining.decrementAndGet() == 0) {
+                                logResults(timestamp, variableEntries);
+                            }
+                        }
+
+                        @Override
+                        public void setPresentation(@Nullable Icon icon,
+                                                    @NotNull String type,
+                                                    @NotNull String value,
+                                                    boolean hasChildren) {
+                            String valueStr = escapeJson(value);
+                            String typeStr = escapeJson(type);
+                            variableEntries.add("{\"name\":\"" + escapedName +
+                                    "\",\"type\":\"" + typeStr +
+                                    "\",\"value\":\"" + valueStr + "\"}");
+
+                            // Check if this was the last variable
+                            if (remaining.decrementAndGet() == 0) {
+                                logResults(timestamp, variableEntries);
+                            }
+                        }
+
+                        @Override
+                        public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+
+                        @Override
+                        public boolean isObsolete() {
+                            return false;
+                        }
+                    }, XValuePlace.TREE);
+                }
+            }
+
+            @Override
+            public void tooManyChildren(int remaining) {
+                System.out.println("Too many children: " + remaining);
+                logResults(timestamp, variableEntries);
+            }
+
+            @Override
+            public void setAlreadySorted(boolean alreadySorted) {}
+
+            @Override
+            public void setErrorMessage(@NotNull String errorMessage) {
+                System.err.println("Error getting variables: " + errorMessage);
+                logResults(timestamp, variableEntries);
+            }
+
+            @Override
+            public void setErrorMessage(@NotNull String errorMessage, @Nullable XDebuggerTreeNodeHyperlink link) {
+                System.err.println("Error getting variables: " + errorMessage);
+                logResults(timestamp, variableEntries);
+            }
+
+            @Override
+            public void setMessage(@NotNull String message, Icon icon, @NotNull SimpleTextAttributes attributes, XDebuggerTreeNodeHyperlink link) {
+                System.out.println("Message: " + message);
+            }
+
+            @Override
+            public boolean isObsolete() {
+                return false;
+            }
+        });
+    }
+
+    private static void logResults(String timestamp, List<String> variableEntries) {
+        StringBuilder json = new StringBuilder();
+        json.append("{\"event\":\"paused\",\"timestamp\":").append(timestamp)
+                .append(",\"variables\":[");
+        json.append(String.join(",", variableEntries));
+        json.append("]}");
+
+        TimelineLogger.log(json.toString());
+        System.out.println("Logged " + variableEntries.size() + " variables at " + timestamp);
+    }
+
+    private static String escapeJson(String str) {
+        if (str == null) return "";
+        return str.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+}

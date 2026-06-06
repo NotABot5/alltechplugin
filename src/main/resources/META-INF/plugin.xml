@@ -1,3 +1,4 @@
+
 <idea-plugin>
     <id>com.github.notabot5.alltechplugin</id>
     <name>alltechplugin</name>
@@ -8,6 +9,7 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.java</depends>
 
     <resource-bundle>messages.MyBundle</resource-bundle>
 
@@ -19,9 +21,10 @@
     <actions>
         <action id="TimelineWatchAction"
                 class="TimelineWatchAction"
-                text="Show Timeline Watch"
-                description="Launch the variable history visualizer">
-            <add-to-group group-id="MainMenu" anchor="last"/>
+                text="Start Timeline Watch"
+                description="Starts debugger timeline logging">
+
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
     </actions>
 
