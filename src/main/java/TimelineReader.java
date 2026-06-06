@@ -20,17 +20,12 @@ public class TimelineReader {
         public final int line;
         public final int iteration;
         public final String variablesRaw; // content between [ ... ] for display
-        public final int order;            // position of this paused-event in the log (for nesting)
 
-        /** Iterations of OTHER lines that happened "inside" this iteration (nested loops). */
-        public final List<Entry> nested = new ArrayList<>();
-
-        Entry(String file, int line, int iteration, String variablesRaw, int order) {
+        Entry(String file, int line, int iteration, String variablesRaw) {
             this.file = file;
             this.line = line;
             this.iteration = iteration;
             this.variablesRaw = variablesRaw;
-            this.order = order;
         }
     }
 
@@ -38,66 +33,41 @@ public class TimelineReader {
     private static final Pattern ITER_P = Pattern.compile("\"iteration\":(-?\\d+)");
     private static final Pattern FILE_P = Pattern.compile("\"file\":\"((?:\\\\.|[^\"\\\\])*)\"");
 
-    /** Reads ALL paused entries from the log, in the order they were recorded. */
+    /**
+     * Returns all "paused" entries recorded for the given line of the given file,
+     * ordered by iteration.
+     */
     @NotNull
-    public static List<Entry> readAllPaused(@Nullable String logFilePath) {
+    public static List<Entry> readEntriesForLine(@Nullable String logFilePath,
+                                                 @NotNull String filePath,
+                                                 int line) {
         List<Entry> result = new ArrayList<>();
         if (logFilePath == null) return result;
 
-        int order = 0;
         try (BufferedReader reader = new BufferedReader(new FileReader(logFilePath))) {
             String raw;
             while ((raw = reader.readLine()) != null) {
                 if (!raw.contains("\"event\":\"paused\"")) continue;
 
                 int parsedLine = intGroup(LINE_P, raw, -1);
+                if (parsedLine != line) continue;
+
                 String parsedFile = unescape(strGroup(FILE_P, raw));
+                if (!sameFile(parsedFile, filePath)) continue;
+
                 int iter = intGroup(ITER_P, raw, 0);
                 String vars = extractVariables(raw);
 
-                result.add(new Entry(parsedFile, parsedLine, iter, vars, order++));
+                result.add(new Entry(parsedFile, parsedLine, iter, vars));
             }
         } catch (IOException e) {
             e.printStackTrace();
         }
+
+        result.sort((a, b) -> Integer.compare(a.iteration, b.iteration));
         return result;
     }
 
-    /**
-     * Returns top-level entries for the given line, each populated with nested child
-     * iterations (iterations of other lines that occurred between this entry and the
-     * next entry of the same line — i.e. inside one outer-loop pass).
-     */
-    @NotNull
-    public static List<Entry> readEntriesForLine(@Nullable String logFilePath,
-                                                 @NotNull String filePath,
-                                                 int line) {
-        List<Entry> all = readAllPaused(logFilePath);
-
-        List<Entry> own = new ArrayList<>();
-        for (Entry e : all) {
-            if (e.line == line && sameFile(e.file, filePath)) {
-                own.add(e);
-            }
-        }
-        own.sort((a, b) -> Integer.compare(a.order, b.order));
-
-        // Attach nested children: everything between this own-entry and the next own-entry.
-        for (int i = 0; i < own.size(); i++) {
-            Entry current = own.get(i);
-            int startExclusive = current.order;
-            int endExclusive = (i + 1 < own.size()) ? own.get(i + 1).order : Integer.MAX_VALUE;
-
-            for (Entry e : all) {
-                if (e.order > startExclusive && e.order < endExclusive
-                        && !(e.line == line && sameFile(e.file, filePath))) {
-                    current.nested.add(e);
-                }
-            }
-        }
-
-        return own;
-    }
 
     private static boolean sameFile(String a, String b) {
         if (a == null || b == null) return false;

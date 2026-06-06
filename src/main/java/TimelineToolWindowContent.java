@@ -83,6 +83,9 @@ public class TimelineToolWindowContent {
             return;
         }
 
+        // Clear the log and reset counters when starting fresh tracking
+        TimelineLogger.clear();
+        DebuggerTracker.attach(project, this::stopTracking);
         this.shouldKeepBreakpoints = keepBreakpoints;
 
         // When the debug process finishes on its own, clean up automatically.
@@ -153,6 +156,9 @@ public class TimelineToolWindowContent {
         if (!shouldKeepBreakpoints) {
             BreakpointSetup.removeAllBreakpoints(project);
         }
+
+        DebuggerTracker.detach();
+        TimelineLogger.disableLogging();
 
         runButton.setEnabled(true);                     // re-enable for the next run
         runButton2.setEnabled(true);      // re-enable for the next run
