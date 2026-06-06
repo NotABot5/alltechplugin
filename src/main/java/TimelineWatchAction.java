@@ -10,7 +10,7 @@ public class TimelineWatchAction extends AnAction {
         Project project = e.getProject();
         if (project == null) return;
 
-        TimelineLogger.initialize("C:\\Users\\wojci\\OneDrive\\Pulpit\\alltechplugin");
+        TimelineLogger.initialize("C:\\Users\\wojti\\Downloads\\alltechplugin2");
         Messages.showInfoMessage(project, "Timeline Watch Started", "Hackathon");
 
         // TODO: attach debugger listener here

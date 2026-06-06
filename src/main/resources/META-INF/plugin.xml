@@ -26,6 +26,14 @@
 
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+
+        <action id="ShowLineTimelineAction"
+                class="ShowLineTimelineAction"
+                text="Show Line Timeline"
+                description="Shows recorded log for the current line and lets you choose the loop iteration">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
     </actions>
+
 
 </idea-plugin>

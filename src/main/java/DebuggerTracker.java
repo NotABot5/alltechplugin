@@ -10,10 +10,15 @@ import org.jetbrains.annotations.Nullable;
 import javax.swing.*;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class DebuggerTracker {
+
+    // Counts how many times each "file:line" location has been hit (loop iterations)
+    private static final Map<String, Integer> iterationCounters = new HashMap<>();
 
     public static void attach(Project project) {
         project.getMessageBus().connect().subscribe(
@@ -37,6 +42,8 @@ public class DebuggerTracker {
     }
 
     private static void attachToSession(XDebugSession session) {
+        // Reset counters for a fresh run
+        iterationCounters.clear();
         session.addSessionListener(new XDebugSessionListener() {
             @Override
             public void sessionPaused() {
@@ -61,10 +68,28 @@ public class DebuggerTracker {
     private static void captureVariables(XDebugSession session, String timestamp) {
         XStackFrame frame = session.getCurrentStackFrame();
         if (frame == null) {
-            TimelineLogger.log("{\"event\":\"paused\",\"timestamp\":" + timestamp + ",\"variables\":[]}");
+            TimelineLogger.log("{\"event\":\"paused\",\"timestamp\":" + timestamp
+                    + ",\"file\":\"\",\"line\":-1,\"iteration\":0,\"variables\":[]}");
             System.out.println("No stack frame available");
             return;
         }
+
+        // Resolve current source location (file + line)
+        String filePath = "";
+        int line = -1;
+        XSourcePosition position = frame.getSourcePosition();
+        if (position != null) {
+            filePath = position.getFile().getPath();
+            line = position.getLine() + 1; // XSourcePosition is 0-based, make it human 1-based
+        }
+
+        // Compute iteration index for this exact location
+        String locationKey = filePath + ":" + line;
+        int iteration = iterationCounters.merge(locationKey, 1, Integer::sum);
+
+        final String fileForLog = filePath;
+        final int lineForLog = line;
+        final int iterationForLog = iteration;
 
         List<String> variableEntries = Collections.synchronizedList(new ArrayList<>());
 
@@ -75,7 +100,7 @@ public class DebuggerTracker {
                 System.out.println("Found " + childCount + " variables");
 
                 if (childCount == 0) {
-                    logResults(timestamp, variableEntries);
+                    logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
                     return;
                 }
 
@@ -147,9 +172,8 @@ public class DebuggerTracker {
                                     "\",\"type\":\"" + typeStr +
                                     "\",\"value\":\"" + valueStr + "\"}");
 
-                            // Check if this was the last variable
                             if (remaining.decrementAndGet() == 0) {
-                                logResults(timestamp, variableEntries);
+                                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
                             }
                         }
 
@@ -164,9 +188,8 @@ public class DebuggerTracker {
                                     "\",\"type\":\"" + typeStr +
                                     "\",\"value\":\"" + valueStr + "\"}");
 
-                            // Check if this was the last variable
                             if (remaining.decrementAndGet() == 0) {
-                                logResults(timestamp, variableEntries);
+                                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
                             }
                         }
 
@@ -184,7 +207,7 @@ public class DebuggerTracker {
             @Override
             public void tooManyChildren(int remaining) {
                 System.out.println("Too many children: " + remaining);
-                logResults(timestamp, variableEntries);
+                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
             }
 
             @Override
@@ -193,13 +216,13 @@ public class DebuggerTracker {
             @Override
             public void setErrorMessage(@NotNull String errorMessage) {
                 System.err.println("Error getting variables: " + errorMessage);
-                logResults(timestamp, variableEntries);
+                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
             }
 
             @Override
             public void setErrorMessage(@NotNull String errorMessage, @Nullable XDebuggerTreeNodeHyperlink link) {
                 System.err.println("Error getting variables: " + errorMessage);
-                logResults(timestamp, variableEntries);
+                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
             }
 
             @Override
@@ -214,15 +237,19 @@ public class DebuggerTracker {
         });
     }
 
-    private static void logResults(String timestamp, List<String> variableEntries) {
+    private static void logResults(String timestamp, String file, int line, int iteration, List<String> variableEntries) {
         StringBuilder json = new StringBuilder();
         json.append("{\"event\":\"paused\",\"timestamp\":").append(timestamp)
+                .append(",\"file\":\"").append(escapeJson(file)).append("\"")
+                .append(",\"line\":").append(line)
+                .append(",\"iteration\":").append(iteration)
                 .append(",\"variables\":[");
         json.append(String.join(",", variableEntries));
         json.append("]}");
 
         TimelineLogger.log(json.toString());
-        System.out.println("Logged " + variableEntries.size() + " variables at " + timestamp);
+        System.out.println("Logged " + variableEntries.size() + " variables at " + file + ":" + line
+                + " (iteration " + iteration + ")");
     }
 
     private static String escapeJson(String str) {
