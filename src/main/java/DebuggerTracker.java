@@ -34,21 +34,21 @@ public class DebuggerTracker {
     // Counts how many times each "file:line" location has been hit (loop iterations)
     private static final Map<String, Integer> iterationCounters = new HashMap<>();
 
-    public static void attach(Project project) {
+    public static void attach(Project project, Runnable onSessionStopped) {
         project.getMessageBus().connect().subscribe(
                 XDebuggerManager.TOPIC,
                 new XDebuggerManagerListener() {
                     @Override
                     public void processStarted(@NotNull XDebugProcess debugProcess) {
                         XDebugSession session = debugProcess.getSession();
-                        attachToSession(session);
+                        attachToSession(session, onSessionStopped);
                     }
                 }
         );
 
         XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
         if (currentSession != null) {
-            attachToSession(currentSession);
+            attachToSession(currentSession, onSessionStopped);
             System.out.println("Attached to current debug session");
         } else {
             System.out.println("No current session, waiting for debug to start...");
@@ -70,7 +70,7 @@ public class DebuggerTracker {
         );
     }
 
-    private static void attachToSession(XDebugSession session) {
+    private static void attachToSession(XDebugSession session, Runnable onSessionStopped) {
         // Reset counters for a fresh run
         iterationCounters.clear();
         session.addSessionListener(new XDebugSessionListener() {
@@ -91,6 +91,10 @@ public class DebuggerTracker {
             public void sessionStopped() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
                 TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + timestamp + "}");
+                // Program finished executing: trigger automatic cleanup on the EDT
+                if (onSessionStopped != null) {
+                    ApplicationManager.getApplication().invokeLater(onSessionStopped);
+                }
             }
         });
     }
