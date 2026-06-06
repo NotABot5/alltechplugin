@@ -7,9 +7,13 @@ import org.jetbrains.annotations.NotNull;
 public class TimelineWatchAction extends AnAction {
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
-        // Get the current active project
         Project project = e.getProject();
-        // Show a simple pop-up message
-        Messages.showInfoMessage(project, "Timeline Watch Initialized!", "Hackathon Project");
+        if (project == null) return;
+
+        TimelineLogger.initialize("C:\\Users\\wojci\\OneDrive\\Pulpit\\alltechplugin");
+        Messages.showInfoMessage(project, "Timeline Watch Started", "Hackathon");
+
+        // TODO: attach debugger listener here
+        DebuggerTracker.attach(project);
     }
 }
