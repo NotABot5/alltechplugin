@@ -15,7 +15,10 @@ public class TimelineToolWindowContent {
     private final Project project;
     private final JPanel contentPanel;
     private final JBLabel statusLabel;
+    private JButton runButton;
+    private JButton runButton2;
     private boolean isTracking = false;
+    private boolean shouldKeepBreakpoints = false;
 
     public TimelineToolWindowContent(Project project) {
         this.project = project;
@@ -47,18 +50,17 @@ public class TimelineToolWindowContent {
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.PLAIN, 12f));
         mainPanel.add(statusLabel, gbc);
 
-        // Start button
+        // First button - removes breakpoints after run
         gbc.gridy++;
-        JButton startButton = new JButton("Start Timeline Watch");
-        startButton.addActionListener(e -> startTracking());
-        mainPanel.add(startButton, gbc);
+        runButton = new JButton("Automatic run");
+        runButton.addActionListener(e -> startTracking(false));
+        mainPanel.add(runButton, gbc);
 
-        // Stop button
+        // Second button - keeps breakpoints after run
         gbc.gridy++;
-        JButton stopButton = new JButton("Stop Timeline Watch");
-        stopButton.addActionListener(e -> stopTracking());
-        stopButton.setEnabled(false);
-        mainPanel.add(stopButton, gbc);
+        runButton2 = new JButton("Run (keep breakpoints)");
+        runButton2.addActionListener(e -> startTracking(true));
+        mainPanel.add(runButton2, gbc);
 
         // Open log file button
         gbc.gridy++;
@@ -72,22 +74,11 @@ public class TimelineToolWindowContent {
         clearLogButton.addActionListener(e -> clearLog());
         mainPanel.add(clearLogButton, gbc);
 
-        // Enable/disable buttons based on tracking state
-        startButton.addActionListener(e -> {
-            startButton.setEnabled(false);
-            stopButton.setEnabled(true);
-        });
-
-        stopButton.addActionListener(e -> {
-            startButton.setEnabled(true);
-            stopButton.setEnabled(false);
-        });
-
         // Add to content panel
         contentPanel.add(mainPanel, BorderLayout.NORTH);
     }
 
-    private void startTracking() {
+    private void startTracking(boolean keepBreakpoints) {
         if (isTracking) {
             return;
         }
@@ -95,25 +86,31 @@ public class TimelineToolWindowContent {
         // Clear the log and reset counters when starting fresh tracking
         TimelineLogger.clear();
         DebuggerTracker.attach(project);
+        this.shouldKeepBreakpoints = keepBreakpoints;
+
+        // When the debug process finishes on its own, clean up automatically.
+        DebuggerTracker.attach(project, this::stopTracking);
 
         // Set breakpoints on all .java files in the target folder
         String targetFolder = project.getBasePath() + "/src";
-        BreakpointSetup.setBreakpointsInFolder(project, targetFolder);
+        if(!keepBreakpoints) {
+            BreakpointSetup.setBreakpointsInFolder(project, targetFolder);
+        }
 
         // Actually launch the program under the debugger so it starts running
         if (!startDebugSession()) {
+            BreakpointSetup.removeAllBreakpoints(project);
             return;
         }
 
         isTracking = true;
+        runButton.setEnabled(false);                    // disabled while running
+        runButton2.setEnabled(false);     // disabled while running
+        runButton.setText("Running…");
+        runButton2.setText("Running…");
         statusLabel.setText("Timeline Watch: Active ✓");
         statusLabel.setForeground(new Color(76, 175, 80)); // Green
-
-        Messages.showInfoMessage(project,
-                "Timeline tracking started!\nVariables will be logged to timeline-log.json",
-                "Timeline Watch Started");
     }
-
 
     private boolean startDebugSession() {
         RunManager runManager = RunManager.getInstance(project);
@@ -150,20 +147,25 @@ public class TimelineToolWindowContent {
     }
 
     private void stopTracking() {
+        if (!isTracking) {
+            return;
+        }
         isTracking = false;
 
-        // Clean up all breakpoints we added
-        BreakpointSetup.removeAllBreakpoints(project);
+        // Clean up breakpoints only if we shouldn't keep them
+        if (!shouldKeepBreakpoints) {
+            BreakpointSetup.removeAllBreakpoints(project);
+        }
 
         DebuggerTracker.detach();
         TimelineLogger.disableLogging();
 
+        runButton.setEnabled(true);                     // re-enable for the next run
+        runButton2.setEnabled(true);      // re-enable for the next run
+        runButton.setText("Automatic run");
+        runButton2.setText("Run (keep breakpoints)");
         statusLabel.setText("Timeline Watch: Inactive");
         statusLabel.setForeground(UIManager.getColor("Label.foreground"));
-
-        Messages.showInfoMessage(project,
-                "Timeline tracking stopped.",
-                "Timeline Watch Stopped");
     }
 
     private void openLogFile() {

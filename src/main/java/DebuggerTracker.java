@@ -1,4 +1,3 @@
-
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
@@ -20,10 +19,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.RunManager;
+import com.intellij.execution.RunnerAndConfigurationSettings;
+import com.intellij.execution.executors.DefaultDebugExecutor;
+import com.intellij.execution.runners.ExecutionUtil;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBPanel;
+import com.intellij.util.ui.JBUI;
 import com.intellij.util.concurrency.AppExecutorUtil;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import java.util.concurrent.TimeUnit;
 
 public class DebuggerTracker {
 
+    // Counts how many times each "file:line" location has been hit (loop iterations)
     private static final Map<String, Integer> iterationCounters = new HashMap<>();
     private static MessageBusConnection messageBusConnection = null;
     private static final List<XDebugSession> activeSessions = new ArrayList<>();
@@ -33,7 +44,7 @@ public class DebuggerTracker {
         System.out.println("Iteration counters reset");
     }
 
-    public static void attach(Project project) {
+    public static void attach(Project project, Runnable onSessionStopped) {
         // First, detach any existing connections
         detach();
 
@@ -52,7 +63,7 @@ public class DebuggerTracker {
                     @Override
                     public void processStarted(@NotNull XDebugProcess debugProcess) {
                         XDebugSession session = debugProcess.getSession();
-                        attachToSession(session);
+                        attachToSession(session, onSessionStopped);
                     }
                 }
         );
@@ -61,7 +72,7 @@ public class DebuggerTracker {
 
         XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
         if (currentSession != null) {
-            attachToSession(currentSession);
+            attachToSession(currentSession, onSessionStopped);
             System.out.println("Attached to current debug session");
         } else {
             System.out.println("No current session, waiting for debug to start...");
@@ -86,6 +97,9 @@ public class DebuggerTracker {
     }
 
     private static void autoResume(XDebugSession session) {
+        // resume() touches the debugger model, which is EDT-only.
+        // Schedule it on the EDT after a tiny delay so variable
+        // capture has a chance to start first.
         AppExecutorUtil.getAppScheduledExecutorService().schedule(
                 () -> ApplicationManager.getApplication().invokeLater(() -> {
                     if (!session.isStopped()) {
@@ -96,7 +110,7 @@ public class DebuggerTracker {
         );
     }
 
-    private static void attachToSession(XDebugSession session) {
+    private static void attachToSession(XDebugSession session, Runnable onSessionStopped) {
         // Track this session
         if (activeSessions.contains(session)) {
             System.out.println("Session already tracked, skipping");
@@ -124,6 +138,10 @@ public class DebuggerTracker {
             public void sessionStopped() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
                 TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + timestamp + "}");
+                // Program finished executing: trigger automatic cleanup on the EDT
+                if (onSessionStopped != null) {
+                    ApplicationManager.getApplication().invokeLater(onSessionStopped);
+                }
 
                 // Remove from active sessions when stopped
                 activeSessions.remove(session);
@@ -143,6 +161,7 @@ public class DebuggerTracker {
             return;
         }
 
+        // Resolve current source location (file + line)
         String filePath = "";
         int line = -1;
         XSourcePosition position = frame.getSourcePosition();
@@ -151,6 +170,7 @@ public class DebuggerTracker {
             line = position.getLine() + 1;
         }
 
+        // Compute iteration index for this exact location
         String locationKey = filePath + ":" + line;
         int iteration = iterationCounters.merge(locationKey, 1, Integer::sum);
 
