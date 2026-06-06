@@ -1,3 +1,7 @@
+import com.intellij.execution.RunManager;
+import com.intellij.execution.RunnerAndConfigurationSettings;
+import com.intellij.execution.executors.DefaultDebugExecutor;
+import com.intellij.execution.runners.ExecutionUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.JBLabel;
@@ -90,6 +94,15 @@ public class TimelineToolWindowContent {
 
         DebuggerTracker.attach(project);
 
+        // Set breakpoints on all .java files in the target folder
+        String targetFolder = project.getBasePath() + "/src";
+        BreakpointSetup.setBreakpointsInFolder(project, targetFolder);
+
+        // Actually launch the program under the debugger so it starts running
+        if (!startDebugSession()) {
+            return;
+        }
+
         isTracking = true;
         statusLabel.setText("Timeline Watch: Active ✓");
         statusLabel.setForeground(new Color(76, 175, 80)); // Green
@@ -99,8 +112,47 @@ public class TimelineToolWindowContent {
                 "Timeline Watch Started");
     }
 
+
+    private boolean startDebugSession() {
+        RunManager runManager = RunManager.getInstance(project);
+        RunnerAndConfigurationSettings settings = runManager.getSelectedConfiguration();
+
+        if (settings == null) {
+            settings = runManager.getAllSettings().stream()
+                    .filter(s -> !s.isTemplate())
+                    .findFirst()
+                    .orElse(null);
+            if (settings != null) {
+                runManager.setSelectedConfiguration(settings);
+            }
+        }
+
+        if (settings == null) {
+            Messages.showErrorDialog(project,
+                    "No runnable configuration found. Please create one first.",
+                    "Cannot Start Timeline Watch");
+            return false;
+        }
+
+        try {
+            ExecutionUtil.runConfiguration(
+                    settings,
+                    DefaultDebugExecutor.getDebugExecutorInstance());
+            return true;
+        } catch (Exception ex) {
+            Messages.showErrorDialog(project,
+                    "Failed to start debug session: " + ex.getMessage(),
+                    "Cannot Start Timeline Watch");
+            return false;
+        }
+    }
+
     private void stopTracking() {
         isTracking = false;
+
+        // Clean up all breakpoints we added
+        BreakpointSetup.removeAllBreakpoints(project);
+
         statusLabel.setText("Timeline Watch: Inactive");
         statusLabel.setForeground(UIManager.getColor("Label.foreground"));
 

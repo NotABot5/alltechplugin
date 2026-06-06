@@ -1,4 +1,5 @@
 import com.intellij.openapi.editor.colors.TextAttributesKey;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.xdebugger.*;
@@ -14,6 +15,19 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.TimeUnit;
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.RunManager;
+import com.intellij.execution.RunnerAndConfigurationSettings;
+import com.intellij.execution.executors.DefaultDebugExecutor;
+import com.intellij.execution.runners.ExecutionUtil;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBPanel;
+import com.intellij.util.ui.JBUI;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import com.intellij.util.concurrency.AppExecutorUtil;
+import java.util.concurrent.TimeUnit;
 
 public class DebuggerTracker {
 
@@ -41,6 +55,21 @@ public class DebuggerTracker {
         }
     }
 
+
+    private static void autoResume(XDebugSession session) {
+        // resume() touches the debugger model, which is EDT-only.
+        // Schedule it on the EDT after a tiny delay so variable
+        // capture has a chance to start first.
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(
+                () -> ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!session.isStopped()) {
+                        session.resume();
+                    }
+                }),
+                50, TimeUnit.MILLISECONDS
+        );
+    }
+
     private static void attachToSession(XDebugSession session) {
         // Reset counters for a fresh run
         iterationCounters.clear();
@@ -49,6 +78,7 @@ public class DebuggerTracker {
             public void sessionPaused() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
                 captureVariables(session, timestamp);
+                autoResume(session);
             }
 
             @Override
