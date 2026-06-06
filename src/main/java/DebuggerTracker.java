@@ -1,11 +1,10 @@
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.Disposable;
-import com.intellij.openapi.util.Disposer;
 import com.intellij.ui.SimpleTextAttributes;
 import com.intellij.util.messages.MessageBusConnection;
 import com.intellij.xdebugger.*;
+import com.intellij.xdebugger.evaluation.XDebuggerEvaluator;
 import com.intellij.xdebugger.frame.*;
 import com.intellij.xdebugger.frame.presentation.XValuePresentation;
 import org.jetbrains.annotations.NotNull;
@@ -17,24 +16,13 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
-import com.intellij.execution.ExecutionException;
-import com.intellij.execution.RunManager;
-import com.intellij.execution.RunnerAndConfigurationSettings;
-import com.intellij.execution.executors.DefaultDebugExecutor;
-import com.intellij.execution.runners.ExecutionUtil;
-import com.intellij.openapi.ui.Messages;
-import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBPanel;
-import com.intellij.util.ui.JBUI;
 import com.intellij.util.concurrency.AppExecutorUtil;
-import com.intellij.util.concurrency.AppExecutorUtil;
-import java.util.concurrent.TimeUnit;
 
 public class DebuggerTracker {
 
-    // Counts how many times each "file:line" location has been hit (loop iterations)
     private static final Map<String, Integer> iterationCounters = new HashMap<>();
     private static MessageBusConnection messageBusConnection = null;
     private static final List<XDebugSession> activeSessions = new ArrayList<>();
@@ -45,18 +33,11 @@ public class DebuggerTracker {
     }
 
     public static void attach(Project project, Runnable onSessionStopped) {
-        // First, detach any existing connections
         detach();
-
-        // Enable logging when tracking starts
         TimelineLogger.enableLogging();
-
-        // Reset counters when starting a new tracking session
         resetIterationCounters();
 
-        // Create a new message bus connection
         messageBusConnection = project.getMessageBus().connect();
-
         messageBusConnection.subscribe(
                 XDebuggerManager.TOPIC,
                 new XDebuggerManagerListener() {
@@ -68,100 +49,67 @@ public class DebuggerTracker {
                 }
         );
 
-        System.out.println("Attached to message bus");
-
         XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
         if (currentSession != null) {
             attachToSession(currentSession, onSessionStopped);
-            System.out.println("Attached to current debug session");
-        } else {
-            System.out.println("No current session, waiting for debug to start...");
         }
     }
 
     public static void detach() {
-        // Disconnect from message bus
         if (messageBusConnection != null) {
             messageBusConnection.disconnect();
             messageBusConnection = null;
-            System.out.println("Disconnected from message bus");
         }
-
-        // Clear active sessions list
         activeSessions.clear();
-
-        // Reset counters
         resetIterationCounters();
-
-        System.out.println("Detached from debug session");
     }
 
     private static void autoResume(XDebugSession session) {
-        // resume() touches the debugger model, which is EDT-only.
-        // Schedule it on the EDT after a tiny delay so variable
-        // capture has a chance to start first.
-        AppExecutorUtil.getAppScheduledExecutorService().schedule(
-                () -> ApplicationManager.getApplication().invokeLater(() -> {
-                    if (!session.isStopped()) {
-                        session.resume();
-                    }
-                }),
-                50, TimeUnit.MILLISECONDS
-        );
+        ApplicationManager.getApplication().invokeLater(() -> {
+            if (!session.isStopped() && session.isPaused()) {
+                session.resume();
+            }
+        });
     }
 
     private static void attachToSession(XDebugSession session, Runnable onSessionStopped) {
-        // Track this session
-        if (activeSessions.contains(session)) {
-            System.out.println("Session already tracked, skipping");
-            return;
-        }
-
+        if (activeSessions.contains(session)) return;
         activeSessions.add(session);
-        System.out.println("Attaching session listener... Total sessions: " + activeSessions.size());
 
         XDebugSessionListener listener = new XDebugSessionListener() {
             @Override
             public void sessionPaused() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
-                captureVariables(session, timestamp);
-                autoResume(session);
+                captureVariables(session, timestamp, () -> autoResume(session));
             }
 
             @Override
             public void sessionResumed() {
-                String timestamp = String.valueOf(System.currentTimeMillis());
-                TimelineLogger.log("{\"event\":\"resumed\",\"timestamp\":" + timestamp + "}");
+                TimelineLogger.log("{\"event\":\"resumed\",\"timestamp\":" + System.currentTimeMillis() + "}");
             }
 
             @Override
             public void sessionStopped() {
-                String timestamp = String.valueOf(System.currentTimeMillis());
-                TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + timestamp + "}");
-                // Program finished executing: trigger automatic cleanup on the EDT
+                TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + System.currentTimeMillis() + "}");
                 if (onSessionStopped != null) {
                     ApplicationManager.getApplication().invokeLater(onSessionStopped);
                 }
-
-                // Remove from active sessions when stopped
                 activeSessions.remove(session);
-                System.out.println("Session stopped and removed. Remaining sessions: " + activeSessions.size());
             }
         };
 
         session.addSessionListener(listener);
     }
 
-    private static void captureVariables(XDebugSession session, String timestamp) {
+    private static void captureVariables(XDebugSession session, String timestamp, Runnable onComplete) {
         XStackFrame frame = session.getCurrentStackFrame();
         if (frame == null) {
             TimelineLogger.log("{\"event\":\"paused\",\"timestamp\":" + timestamp
                     + ",\"file\":\"\",\"line\":-1,\"iteration\":0,\"variables\":[]}");
-            System.out.println("No stack frame available");
+            onComplete.run();
             return;
         }
 
-        // Resolve current source location (file + line)
         String filePath = "";
         int line = -1;
         XSourcePosition position = frame.getSourcePosition();
@@ -170,7 +118,6 @@ public class DebuggerTracker {
             line = position.getLine() + 1;
         }
 
-        // Compute iteration index for this exact location
         String locationKey = filePath + ":" + line;
         int iteration = iterationCounters.merge(locationKey, 1, Integer::sum);
 
@@ -180,148 +127,154 @@ public class DebuggerTracker {
 
         List<String> variableEntries = Collections.synchronizedList(new ArrayList<>());
 
+        AtomicBoolean completed = new AtomicBoolean(false);
+        Runnable safeComplete = () -> {
+            if (completed.compareAndSet(false, true)) {
+                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
+                onComplete.run();
+            }
+        };
+
+        // Extended fallback to 2 seconds to allow proper object toString() calculations
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(
+                safeComplete, 2000, TimeUnit.MILLISECONDS
+        );
+
         frame.computeChildren(new XCompositeNode() {
+            private final AtomicInteger pendingPresentations = new AtomicInteger(0);
+            private volatile boolean isLastBatch = false;
+
+            private void checkComplete() {
+                if (isLastBatch && pendingPresentations.get() == 0) {
+                    safeComplete.run();
+                }
+            }
+
             @Override
             public void addChildren(@NotNull XValueChildrenList children, boolean last) {
                 int childCount = children.size();
-                System.out.println("Found " + childCount + " variables");
+                isLastBatch = last;
 
                 if (childCount == 0) {
-                    logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
+                    checkComplete();
                     return;
                 }
 
-                AtomicInteger remaining = new AtomicInteger(childCount);
+                pendingPresentations.addAndGet(childCount);
 
                 for (int i = 0; i < childCount; i++) {
-                    String name = children.getName(i);
+                    final String varName = children.getName(i);
                     XValue value = children.getValue(i);
-
-                    String escapedName = escapeJson(name);
+                    final String escapedName = escapeJson(varName);
 
                     value.computePresentation(new XValueNode() {
                         @Override
-                        public void setPresentation(@Nullable Icon icon,
-                                                    @NotNull XValuePresentation presentation,
-                                                    boolean hasChildren) {
-                            final StringBuilder valueText = new StringBuilder();
-                            presentation.renderValue(new XValuePresentation.XValueTextRenderer() {
-                                @Override
-                                public void renderValue(@NotNull String value) {
-                                    valueText.append(value);
-                                }
+                        public void setPresentation(@Nullable Icon icon, @NotNull XValuePresentation presentation, boolean hasChildren) {
+                            handlePresentation(presentation.getType(), renderPresentation(presentation));
+                        }
 
-                                @Override
-                                public void renderValue(@NotNull String value, @Nullable TextAttributesKey key) {
-                                    valueText.append(value);
-                                }
+                        @Override
+                        public void setPresentation(@Nullable Icon icon, @NotNull String type, @NotNull String value, boolean hasChildren) {
+                            handlePresentation(type, value);
+                        }
 
-                                @Override
-                                public void renderStringValue(@NotNull String value) {
-                                    valueText.append(value);
-                                }
+                        private void handlePresentation(String originalType, String valStr) {
+                            String typeStr = originalType;
+                            if (typeStr == null || typeStr.isEmpty()) {
+                                typeStr = inferPrimitiveType(valStr);
+                            }
 
-                                @Override
-                                public void renderStringValue(@NotNull String value, @Nullable String additionalSpecialCharsToHighlight, int maxLength) {
-                                    valueText.append(value);
-                                }
+                            // Detect if the UI is trying to lazily evaluate this object in the background
+                            boolean needsEvaluation = valStr.contains("Calculating") || valStr.contains("Collecting");
 
-                                @Override
-                                public void renderNumericValue(@NotNull String value) {
-                                    valueText.append(value);
-                                }
+                            XDebuggerEvaluator evaluator = frame.getEvaluator();
+                            if (needsEvaluation && evaluator != null && isValidExpression(varName)) {
+                                // Force synchronous evaluation of the toString() representation
+                                final String finalOriginalType = typeStr;
+                                evaluator.evaluate("String.valueOf(" + varName + ")", new XDebuggerEvaluator.XEvaluationCallback() {
+                                    @Override
+                                    public void evaluated(@NotNull XValue evalResult) {
+                                        evalResult.computePresentation(new XValueNode() {
+                                            @Override
+                                            public void setPresentation(@Nullable Icon icon, @NotNull XValuePresentation evalPresentation, boolean hasChildren) {
+                                                finishVariable(escapedName, finalOriginalType, renderPresentation(evalPresentation));
+                                            }
+                                            @Override
+                                            public void setPresentation(@Nullable Icon icon, @NotNull String type, @NotNull String value, boolean hasChildren) {
+                                                finishVariable(escapedName, finalOriginalType, value);
+                                            }
+                                            @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+                                            @Override public boolean isObsolete() { return false; }
+                                        }, XValuePlace.TREE);
+                                    }
 
-                                @Override
-                                public void renderKeywordValue(@NotNull String value) {
-                                    valueText.append(value);
-                                }
-
-                                @Override
-                                public void renderError(@NotNull String error) {
-                                    valueText.append("ERROR: ").append(error);
-                                }
-
-                                @Override
-                                public void renderSpecialSymbol(@NotNull String symbol) {
-                                    valueText.append(symbol);
-                                }
-
-                                @Override
-                                public void renderComment(@NotNull String comment) {
-                                    valueText.append(comment);
-                                }
-                            });
-
-                            String valueStr = escapeJson(valueText.toString());
-                            String typeStr = escapeJson(presentation.getType());
-
-                            variableEntries.add("{\"name\":\"" + escapedName +
-                                    "\",\"type\":\"" + typeStr +
-                                    "\",\"value\":\"" + valueStr + "\"}");
-
-                            if (remaining.decrementAndGet() == 0) {
-                                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
+                                    @Override
+                                    public void errorOccurred(@NotNull String errorMessage) {
+                                        finishVariable(escapedName, finalOriginalType, valStr);
+                                    }
+                                }, position);
+                            } else {
+                                finishVariable(escapedName, typeStr, valStr);
                             }
                         }
 
-                        @Override
-                        public void setPresentation(@Nullable Icon icon,
-                                                    @NotNull String type,
-                                                    @NotNull String value,
-                                                    boolean hasChildren) {
-                            String valueStr = escapeJson(value);
-                            String typeStr = escapeJson(type);
-                            variableEntries.add("{\"name\":\"" + escapedName +
-                                    "\",\"type\":\"" + typeStr +
-                                    "\",\"value\":\"" + valueStr + "\"}");
-
-                            if (remaining.decrementAndGet() == 0) {
-                                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
-                            }
+                        private void finishVariable(String name, String tStr, String vStr) {
+                            String finalType = tStr != null ? tStr : "";
+                            String finalValue = vStr != null ? vStr : "";
+                            variableEntries.add("{\"name\":\"" + name + "\",\"type\":\"" + escapeJson(finalType) + "\",\"value\":\"" + escapeJson(finalValue) + "\"}");
+                            if (pendingPresentations.decrementAndGet() == 0) checkComplete();
                         }
 
-                        @Override
-                        public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
-
-                        @Override
-                        public boolean isObsolete() {
-                            return false;
-                        }
+                        @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+                        @Override public boolean isObsolete() { return false; }
                     }, XValuePlace.TREE);
                 }
             }
 
             @Override
             public void tooManyChildren(int remaining) {
-                System.out.println("Too many children: " + remaining);
-                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
+                isLastBatch = true;
+                checkComplete();
             }
 
-            @Override
-            public void setAlreadySorted(boolean alreadySorted) {}
-
-            @Override
-            public void setErrorMessage(@NotNull String errorMessage) {
-                System.err.println("Error getting variables: " + errorMessage);
-                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
-            }
-
-            @Override
-            public void setErrorMessage(@NotNull String errorMessage, @Nullable XDebuggerTreeNodeHyperlink link) {
-                System.err.println("Error getting variables: " + errorMessage);
-                logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
-            }
-
-            @Override
-            public void setMessage(@NotNull String message, Icon icon, @NotNull SimpleTextAttributes attributes, XDebuggerTreeNodeHyperlink link) {
-                System.out.println("Message: " + message);
-            }
-
-            @Override
-            public boolean isObsolete() {
-                return false;
-            }
+            @Override public void setAlreadySorted(boolean alreadySorted) {}
+            @Override public void setErrorMessage(@NotNull String errorMessage) { isLastBatch = true; checkComplete(); }
+            @Override public void setErrorMessage(@NotNull String errorMessage, @Nullable XDebuggerTreeNodeHyperlink link) { isLastBatch = true; checkComplete(); }
+            @Override public void setMessage(@NotNull String message, Icon icon, @NotNull SimpleTextAttributes attributes, XDebuggerTreeNodeHyperlink link) {}
+            @Override public boolean isObsolete() { return false; }
         });
+    }
+
+    private static String renderPresentation(XValuePresentation presentation) {
+        final StringBuilder valueText = new StringBuilder();
+        presentation.renderValue(new XValuePresentation.XValueTextRenderer() {
+            @Override public void renderValue(@NotNull String v) { valueText.append(v); }
+            @Override public void renderValue(@NotNull String v, @Nullable TextAttributesKey key) { valueText.append(v); }
+            @Override public void renderStringValue(@NotNull String v) { valueText.append(v); }
+            @Override public void renderStringValue(@NotNull String v, @Nullable String additional, int maxLength) { valueText.append(v); }
+            @Override public void renderNumericValue(@NotNull String v) { valueText.append(v); }
+            @Override public void renderKeywordValue(@NotNull String v) { valueText.append(v); }
+            @Override public void renderError(@NotNull String error) { valueText.append("ERROR: ").append(error); }
+            @Override public void renderSpecialSymbol(@NotNull String symbol) { valueText.append(symbol); }
+            @Override public void renderComment(@NotNull String comment) { valueText.append(comment); }
+        });
+        return valueText.toString();
+    }
+
+    private static boolean isValidExpression(String name) {
+        if (name == null || name.isEmpty()) return false;
+        // Allows simple java identifiers like "i", "myVar", "this"
+        // Skips complex memory addresses or brackets like "[0]" which would fail String.valueOf()
+        return name.matches("[a-zA-Z_$][a-zA-Z0-9_$]*");
+    }
+
+    private static String inferPrimitiveType(String val) {
+        if (val == null) return "";
+        if (val.equals("true") || val.equals("false")) return "boolean";
+        if (val.matches("-?\\d+")) return "int";
+        if (val.matches("-?\\d+\\.\\d+")) return "double";
+        if (val.startsWith("'") && val.endsWith("'")) return "char";
+        return "";
     }
 
     private static void logResults(String timestamp, String file, int line, int iteration, List<String> variableEntries) {
@@ -331,12 +284,13 @@ public class DebuggerTracker {
                 .append(",\"line\":").append(line)
                 .append(",\"iteration\":").append(iteration)
                 .append(",\"variables\":[");
-        json.append(String.join(",", variableEntries));
-        json.append("]}");
 
+        synchronized (variableEntries) {
+            json.append(String.join(",", variableEntries));
+        }
+
+        json.append("]}");
         TimelineLogger.log(json.toString());
-        System.out.println("Logged " + variableEntries.size() + " variables at " + file + ":" + line
-                + " (iteration " + iteration + ")");
     }
 
     private static String escapeJson(String str) {
