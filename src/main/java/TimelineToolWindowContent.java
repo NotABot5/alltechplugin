@@ -85,7 +85,7 @@ public class TimelineToolWindowContent {
 
         // Clear the log and reset counters when starting fresh tracking
         TimelineLogger.clear();
-        DebuggerTracker.attach(project);
+        DebuggerTracker.attach(project, this::stopTracking);
         this.shouldKeepBreakpoints = keepBreakpoints;
 
         // When the debug process finishes on its own, clean up automatically.
