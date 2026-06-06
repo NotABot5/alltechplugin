@@ -16,6 +16,12 @@ public class TimelineLogger {
         System.out.println("Timeline log will be written to: " + filePath);
     }
 
+    public static String getFilePath() {
+        return filePath;
+    }
+
+
+
     public static void log(String data) {
         if (filePath == null) {
             System.err.println("TimelineLogger not initialized! Cannot log data.");
