@@ -1,0 +1,3 @@
+- merge the buttons into one and add another log
+- return the old functionality (own breakpoints) with another log, make it also one button only
+- remove the open log button

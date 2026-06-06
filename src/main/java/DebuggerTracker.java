@@ -1,7 +1,11 @@
+
 import com.intellij.openapi.editor.colors.TextAttributesKey;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.Disposable;
+import com.intellij.openapi.util.Disposer;
 import com.intellij.ui.SimpleTextAttributes;
+import com.intellij.util.messages.MessageBusConnection;
 import com.intellij.xdebugger.*;
 import com.intellij.xdebugger.frame.*;
 import com.intellij.xdebugger.frame.presentation.XValuePresentation;
@@ -16,26 +20,33 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
-import com.intellij.execution.ExecutionException;
-import com.intellij.execution.RunManager;
-import com.intellij.execution.RunnerAndConfigurationSettings;
-import com.intellij.execution.executors.DefaultDebugExecutor;
-import com.intellij.execution.runners.ExecutionUtil;
-import com.intellij.openapi.ui.Messages;
-import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBPanel;
-import com.intellij.util.ui.JBUI;
 import com.intellij.util.concurrency.AppExecutorUtil;
-import com.intellij.util.concurrency.AppExecutorUtil;
-import java.util.concurrent.TimeUnit;
 
 public class DebuggerTracker {
 
-    // Counts how many times each "file:line" location has been hit (loop iterations)
     private static final Map<String, Integer> iterationCounters = new HashMap<>();
+    private static MessageBusConnection messageBusConnection = null;
+    private static final List<XDebugSession> activeSessions = new ArrayList<>();
+
+    public static void resetIterationCounters() {
+        iterationCounters.clear();
+        System.out.println("Iteration counters reset");
+    }
 
     public static void attach(Project project) {
-        project.getMessageBus().connect().subscribe(
+        // First, detach any existing connections
+        detach();
+
+        // Enable logging when tracking starts
+        TimelineLogger.enableLogging();
+
+        // Reset counters when starting a new tracking session
+        resetIterationCounters();
+
+        // Create a new message bus connection
+        messageBusConnection = project.getMessageBus().connect();
+
+        messageBusConnection.subscribe(
                 XDebuggerManager.TOPIC,
                 new XDebuggerManagerListener() {
                     @Override
@@ -46,6 +57,8 @@ public class DebuggerTracker {
                 }
         );
 
+        System.out.println("Attached to message bus");
+
         XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
         if (currentSession != null) {
             attachToSession(currentSession);
@@ -55,11 +68,24 @@ public class DebuggerTracker {
         }
     }
 
+    public static void detach() {
+        // Disconnect from message bus
+        if (messageBusConnection != null) {
+            messageBusConnection.disconnect();
+            messageBusConnection = null;
+            System.out.println("Disconnected from message bus");
+        }
+
+        // Clear active sessions list
+        activeSessions.clear();
+
+        // Reset counters
+        resetIterationCounters();
+
+        System.out.println("Detached from debug session");
+    }
 
     private static void autoResume(XDebugSession session) {
-        // resume() touches the debugger model, which is EDT-only.
-        // Schedule it on the EDT after a tiny delay so variable
-        // capture has a chance to start first.
         AppExecutorUtil.getAppScheduledExecutorService().schedule(
                 () -> ApplicationManager.getApplication().invokeLater(() -> {
                     if (!session.isStopped()) {
@@ -71,9 +97,16 @@ public class DebuggerTracker {
     }
 
     private static void attachToSession(XDebugSession session) {
-        // Reset counters for a fresh run
-        iterationCounters.clear();
-        session.addSessionListener(new XDebugSessionListener() {
+        // Track this session
+        if (activeSessions.contains(session)) {
+            System.out.println("Session already tracked, skipping");
+            return;
+        }
+
+        activeSessions.add(session);
+        System.out.println("Attaching session listener... Total sessions: " + activeSessions.size());
+
+        XDebugSessionListener listener = new XDebugSessionListener() {
             @Override
             public void sessionPaused() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
@@ -91,8 +124,14 @@ public class DebuggerTracker {
             public void sessionStopped() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
                 TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + timestamp + "}");
+
+                // Remove from active sessions when stopped
+                activeSessions.remove(session);
+                System.out.println("Session stopped and removed. Remaining sessions: " + activeSessions.size());
             }
-        });
+        };
+
+        session.addSessionListener(listener);
     }
 
     private static void captureVariables(XDebugSession session, String timestamp) {
@@ -104,16 +143,14 @@ public class DebuggerTracker {
             return;
         }
 
-        // Resolve current source location (file + line)
         String filePath = "";
         int line = -1;
         XSourcePosition position = frame.getSourcePosition();
         if (position != null) {
             filePath = position.getFile().getPath();
-            line = position.getLine() + 1; // XSourcePosition is 0-based, make it human 1-based
+            line = position.getLine() + 1;
         }
 
-        // Compute iteration index for this exact location
         String locationKey = filePath + ":" + line;
         int iteration = iterationCounters.merge(locationKey, 1, Integer::sum);
 

@@ -92,6 +92,8 @@ public class TimelineToolWindowContent {
             return;
         }
 
+        // Clear the log and reset counters when starting fresh tracking
+        TimelineLogger.clear();
         DebuggerTracker.attach(project);
 
         // Set breakpoints on all .java files in the target folder
@@ -152,6 +154,9 @@ public class TimelineToolWindowContent {
 
         // Clean up all breakpoints we added
         BreakpointSetup.removeAllBreakpoints(project);
+
+        DebuggerTracker.detach();
+        TimelineLogger.disableLogging();
 
         statusLabel.setText("Timeline Watch: Inactive");
         statusLabel.setForeground(UIManager.getColor("Label.foreground"));
