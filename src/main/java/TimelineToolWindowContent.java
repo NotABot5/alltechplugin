@@ -92,7 +92,7 @@ public class TimelineToolWindowContent {
         DebuggerTracker.attach(project, this::stopTracking);
 
         // Set breakpoints on all .java files in the target folder
-        String targetFolder = project.getBasePath() + "/src";
+        String targetFolder = project.getBasePath();
         if(!keepBreakpoints) {
             BreakpointSetup.setBreakpointsInFolder(project, targetFolder);
         }
