@@ -46,11 +46,7 @@ public class TimelineDetailsDialog extends DialogWrapper {
 
         DefaultMutableTreeNode root = new DefaultMutableTreeNode("Line " + line);
         for (TimelineReader.Entry e : entries) {
-            DefaultMutableTreeNode node = new DefaultMutableTreeNode(new IterNode(e, false));
-            for (TimelineReader.Entry child : e.nested) {
-                node.add(new DefaultMutableTreeNode(new IterNode(child, true)));
-            }
-            root.add(node);
+            root.add(new DefaultMutableTreeNode(new IterNode(e)));
         }
         treeModel = new DefaultTreeModel(root);
         tree = new JTree(treeModel);
@@ -65,17 +61,15 @@ public class TimelineDetailsDialog extends DialogWrapper {
     /** Wrapper so tree shows a friendly label but we keep the Entry. */
     private static final class IterNode {
         final TimelineReader.Entry entry;
-        final boolean nested;
-        IterNode(TimelineReader.Entry entry, boolean nested) {
+        IterNode(TimelineReader.Entry entry) {
             this.entry = entry;
-            this.nested = nested;
         }
         @Override
         public String toString() {
-            String prefix = nested ? "↳ line " + entry.line + " — iteration " : "Iteration ";
-            return prefix + entry.iteration;
+            return "Iteration " + entry.iteration;
         }
     }
+
 
     @Override
     protected JComponent createCenterPanel() {
