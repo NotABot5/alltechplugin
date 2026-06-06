@@ -1,11 +1,10 @@
-
 <idea-plugin>
     <id>com.github.notabot5.alltechplugin</id>
     <name>alltechplugin</name>
     <vendor>notabot5</vendor>
     <description><![CDATA[
-        <p><b>alltechplugin</b> is a repository that provides a pure template to make it easier to create a new plugin project.</p>
-        <p>The main goal of this template is to speed up the setup phase of plugin development for both new and experienced developers by preconfiguring the project scaffold and CI, linking to the proper documentation pages, and keeping everything organized.</p>
+        <p><b>Timeline Debugger Tracker</b> logs debugger events and variable states during debugging sessions.</p>
+        <p>Track breakpoint pauses, variable values, and debugging timeline in an easy-to-parse JSON format.</p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
@@ -14,18 +13,13 @@
     <resource-bundle>messages.MyBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
-        <toolWindow factoryClass="com.github.notabot5.alltechplugin.toolWindow.MyToolWindowFactory" id="MyToolWindow"/>
-        <postStartupActivity implementation="com.github.notabot5.alltechplugin.startup.MyProjectActivity" />
+        <toolWindow
+                factoryClass="TimelineToolWindowFactory"
+                id="Timeline Tracker"
+                anchor="left"
+                icon="AllIcons.Actions.StartDebugger"/>
     </extensions>
 
     <actions>
-        <action id="TimelineWatchAction"
-                class="TimelineWatchAction"
-                text="Start Timeline Watch"
-                description="Starts debugger timeline logging">
-
-            <add-to-group group-id="ToolsMenu" anchor="last"/>
-        </action>
     </actions>
-
 </idea-plugin>
