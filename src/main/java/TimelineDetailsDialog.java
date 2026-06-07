@@ -13,11 +13,6 @@ import javax.swing.tree.TreeSelectionModel;
 import java.awt.*;
 import java.util.List;
 
-/**
- * Non-modal window showing iterations of a line on the left (as an expandable tree
- * so nested-loop iterations appear as children) and beautifully formatted variable
- * details on the right with syntax highlighting.
- */
 public class TimelineDetailsDialog extends DialogWrapper {
 
     private final Project project;
@@ -40,7 +35,7 @@ public class TimelineDetailsDialog extends DialogWrapper {
     public TimelineDetailsDialog(@Nullable Project project,
                                  int line,
                                  @NotNull List<TimelineReader.Entry> entries) {
-        super(project, false); // non-modal
+        super(project, false);
         this.project = project;
         this.line = line;
         this.entries = entries;
@@ -61,7 +56,6 @@ public class TimelineDetailsDialog extends DialogWrapper {
         init();
     }
 
-    /** Wrapper so tree shows a friendly label but we keep the Entry. */
     private static final class IterNode {
         final TimelineReader.Entry entry;
         IterNode(TimelineReader.Entry entry) {
@@ -75,10 +69,8 @@ public class TimelineDetailsDialog extends DialogWrapper {
 
     @Override
     protected JComponent createCenterPanel() {
-        // RIGHT side has two cards: a hint (\"select an iteration\") and the details view.
         rightPanel.setLayout(cardLayout);
 
-        // Create hint panel
         JPanel hint = new JPanel(new BorderLayout());
         JLabel hintLabel = new JLabel("<html><center>" +
                 "<h3>Select an iteration</h3>" +
@@ -88,7 +80,6 @@ public class TimelineDetailsDialog extends DialogWrapper {
         hintLabel.setBorder(BorderFactory.createEmptyBorder(50, 20, 50, 20));
         hint.add(hintLabel, BorderLayout.CENTER);
 
-        // Create details panel with navigation
         JPanel details = new JPanel(new BorderLayout());
         details.add(variablePanel, BorderLayout.CENTER);
 
@@ -102,7 +93,6 @@ public class TimelineDetailsDialog extends DialogWrapper {
         rightPanel.add(details, CARD_DETAILS);
         cardLayout.show(rightPanel, CARD_LIST);
 
-        // Selecting a node in the tree shows its details on the right
         tree.addTreeSelectionListener(e -> {
             IterNode node = selectedIterNode();
             if (node != null) {
@@ -117,7 +107,6 @@ public class TimelineDetailsDialog extends DialogWrapper {
             cardLayout.show(rightPanel, CARD_LIST);
         });
 
-        // Create splitter
         OnePixelSplitter splitter = new OnePixelSplitter(false, 0.3f);
         splitter.setFirstComponent(new JBScrollPane(tree));
         splitter.setSecondComponent(rightPanel);
@@ -136,7 +125,6 @@ public class TimelineDetailsDialog extends DialogWrapper {
         return (userObj instanceof IterNode) ? (IterNode) userObj : null;
     }
 
-    /** Moves selection to the previous/next sibling iteration in the tree. */
     private void step(int delta) {
         TreePath path = tree.getSelectionPath();
         if (path == null) return;

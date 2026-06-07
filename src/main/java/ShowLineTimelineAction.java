@@ -9,10 +9,6 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
-/**
- * When invoked with the caret on a line, opens a window with all recorded iterations
- * for that line. Nested-loop iterations appear as expandable children.
- */
 public class ShowLineTimelineAction extends AnAction {
 
     @Override
@@ -22,7 +18,7 @@ public class ShowLineTimelineAction extends AnAction {
         VirtualFile vFile = e.getData(CommonDataKeys.VIRTUAL_FILE);
         if (project == null || editor == null || vFile == null) return;
 
-        int line = editor.getCaretModel().getLogicalPosition().line + 1; // 1-based
+        int line = editor.getCaretModel().getLogicalPosition().line + 1;
         String filePath = vFile.getPath();
 
         List<TimelineReader.Entry> entries =

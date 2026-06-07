@@ -36,7 +36,6 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         super(new BorderLayout());
         this.project = project;
 
-        // Top panel for the filter dropdown
         JPanel topPanel = new JBPanel<>(new BorderLayout());
         topPanel.setBorder(JBUI.Borders.empty(5, 5, 0, 5));
 
@@ -53,13 +52,11 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         contentPanel = new JBPanel<>(new BorderLayout());
         contentPanel.setBorder(JBUI.Borders.empty(15));
 
-        // Create text pane for styled text
         textPane = new JTextPane();
         textPane.setEditable(false);
         textPane.setOpaque(false);
         textPane.setBorder(null);
 
-        // Use monospaced font like the editor
         Font editorFont = EditorColorsManager.getInstance().getGlobalScheme().getEditorFontName() != null ?
                 new Font(EditorColorsManager.getInstance().getGlobalScheme().getEditorFontName(), Font.PLAIN, 13) :
                 new Font(Font.MONOSPACED, Font.PLAIN, 13);
@@ -83,7 +80,6 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
             popupMenu.add(emptyItem);
         } else {
             for (Variable var : currentVariables) {
-                // Formatting display string to type + name, excluding the value
                 String displayName = getSimplifiedType(var.type) + " " + var.name;
                 JCheckBoxMenuItem item = new JCheckBoxMenuItem(displayName, !unselectedVariables.contains(var.name));
 
@@ -95,7 +91,6 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
                     }
                     refreshDisplay();
 
-                    // Keep popup open for multiple selections
                     SwingUtilities.invokeLater(() -> {
                         if (filterButton.isShowing()) {
                             popupMenu.show(filterButton, 0, filterButton.getHeight());
@@ -119,7 +114,6 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         Document doc = textPane.getDocument();
 
         try {
-            // Add Header
             SimpleAttributeSet headerStyle = new SimpleAttributeSet();
             StyleConstants.setBold(headerStyle, true);
             StyleConstants.setFontFamily(headerStyle, textPane.getFont().getFamily());
@@ -162,27 +156,19 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
     }
 
     private void appendVariable(Document doc, Variable var) throws BadLocationException {
-        // We want to format like: Type name = value;
-        // e.g., int i = 2;
-        // String text = "hello";
-
-        // 1. Type (Keyword color, usually orange/purple)
         String type = getSimplifiedType(var.type);
 
         Color typeColor = new JBColor(new Color(0, 0, 128), new Color(204, 120, 50));
         doc.insertString(doc.getLength(), type + " ", getStyle(typeColor, false));
 
-        // 2. Name (Default text color)
         doc.insertString(doc.getLength(), var.name, getStyle(JBColor.foreground(), false));
 
         String displayValue = formatValue(var.value, type);
 
-        // 3. Equals sign
         if (!displayValue.equals("") && !displayValue.contains("Collecting data") && !displayValue.contains("size =")) {
             doc.insertString(doc.getLength(), " = ", getStyle(JBColor.foreground(), false));
         }
 
-        // 4. Value (Syntax highlighted)
         Color valueColor = getValueColor(var.value, type);
         if (!displayValue.contains("Collecting data") && !displayValue.contains("size =")) {
             doc.insertString(doc.getLength(), displayValue + ";\n", getStyle(valueColor, false));
@@ -196,12 +182,10 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
             return "null";
         }
 
-        // If it's a string that doesn't have quotes yet, add them for display
         if (type.equals("String") && !value.startsWith("\"") && !value.endsWith("\"")) {
             return "\"" + value + "\"";
         }
 
-        // If it's a char that doesn't have single quotes, add them
         if (type.equals("char") || type.equals("Character")) {
             if (!value.startsWith("'") && !value.endsWith("'")) {
                 return "'" + value + "'";
@@ -244,7 +228,6 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
             return new JBColor(new Color(0, 0, 128), new Color(204, 120, 50)); // Orange/Purple keywords
         }
 
-        // Default text color for objects
         return JBColor.foreground();
     }
 
