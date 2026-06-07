@@ -218,18 +218,18 @@ public class DebuggerTracker {
                             handlePresentation(type, value);
                         }
 
-                        private void handlePresentation(String originalType, String valStr) {──────
+                        private void handlePresentation(String originalType, String valStr) {
                             String typeStr = (originalType == null || originalType.isEmpty())
                                     ? inferPrimitiveType(valStr)
                                     : originalType;
-───────
+
                             boolean lazyValue     = valStr.contains("Calculating") || valStr.contains("Collecting");
                             boolean listPlaceholder = looksLikeListPlaceholder(valStr);              // "size = N"
                             boolean arrayOrList     = isArrayOrListType(typeStr) || listPlaceholder;
 
                             XDebuggerEvaluator evaluator = frame.getEvaluator();
                             boolean canEvaluate = evaluator != null && isValidExpression(varName);
-───────────────────────
+
                             if (lazyValue && canEvaluate) {
                                 final String finalType = typeStr;
                                 evaluator.evaluate("String.valueOf(" + varName + ")", new XDebuggerEvaluator.XEvaluationCallback() {
