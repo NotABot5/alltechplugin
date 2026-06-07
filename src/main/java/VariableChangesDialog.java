@@ -13,9 +13,6 @@ import java.awt.*;
 import java.io.File;
 import java.util.List;
 
-/**
- * Dialog showing all locations where a variable changed its value.
- */
 public class VariableChangesDialog extends DialogWrapper {
 
     private final String variableName;
@@ -24,7 +21,7 @@ public class VariableChangesDialog extends DialogWrapper {
 
     public VariableChangesDialog(@Nullable Project project, @NotNull String variableName,
                                  @NotNull List<TimelineReader.VariableChange> changes) {
-        super(project, false); // non-modal
+        super(project, false);
         this.variableName = variableName;
         this.changes = changes;
 
@@ -41,18 +38,17 @@ public class VariableChangesDialog extends DialogWrapper {
         table.setRowHeight(25);
         table.getTableHeader().setReorderingAllowed(false);
 
-        // Custom cell renderer for better formatting
         DefaultTableCellRenderer renderer = new DefaultTableCellRenderer() {
             @Override
             public Component getTableCellRendererComponent(JTable table, Object value,
                                                            boolean isSelected, boolean hasFocus, int row, int column) {
                 Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
 
-                if (column == 0) { // File column - show only filename
+                if (column == 0) {
                     String fullPath = (String) value;
                     setText(new File(fullPath).getName());
                     setToolTipText(fullPath);
-                } else if (column == 3 || column == 4) { // Value columns
+                } else if (column == 3 || column == 4) {
                     setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
                 }
 
@@ -64,12 +60,11 @@ public class VariableChangesDialog extends DialogWrapper {
             table.getColumnModel().getColumn(i).setCellRenderer(renderer);
         }
 
-        // Set preferred column widths
-        table.getColumnModel().getColumn(0).setPreferredWidth(150); // File
-        table.getColumnModel().getColumn(1).setPreferredWidth(60);  // Line
-        table.getColumnModel().getColumn(2).setPreferredWidth(80);  // Iteration
-        table.getColumnModel().getColumn(3).setPreferredWidth(150); // Value Before
-        table.getColumnModel().getColumn(4).setPreferredWidth(150); // Value After
+        table.getColumnModel().getColumn(0).setPreferredWidth(150);
+        table.getColumnModel().getColumn(1).setPreferredWidth(60);
+        table.getColumnModel().getColumn(2).setPreferredWidth(80);
+        table.getColumnModel().getColumn(3).setPreferredWidth(150);
+        table.getColumnModel().getColumn(4).setPreferredWidth(150);
     }
 
     @Override
@@ -77,14 +72,12 @@ public class VariableChangesDialog extends DialogWrapper {
         JPanel mainPanel = new JPanel(new BorderLayout());
         mainPanel.setBorder(JBUI.Borders.empty(10));
 
-        // Header
         JLabel headerLabel = new JLabel(String.format(
                 "<html><b>Found %d change%s for variable '%s'</b></html>",
                 changes.size(), changes.size() == 1 ? "" : "s", variableName));
         headerLabel.setBorder(JBUI.Borders.empty(0, 0, 10, 0));
         mainPanel.add(headerLabel, BorderLayout.NORTH);
 
-        // Table
         JBScrollPane scrollPane = new JBScrollPane(table);
         scrollPane.setPreferredSize(new Dimension(700, 400));
         mainPanel.add(scrollPane, BorderLayout.CENTER);
@@ -124,7 +117,6 @@ public class VariableChangesDialog extends DialogWrapper {
                 case 2: return change.iteration;
                 case 3: return change.valueBefore;
                 case 4: return change.valueAfter;
-                // Note: timestamp is not displayed but used for sorting
                 default: return "";
             }
         }

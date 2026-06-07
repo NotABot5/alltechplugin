@@ -120,7 +120,6 @@ public class DebuggerTracker {
             public void sessionPaused() {
                 String timestamp = String.valueOf(System.currentTimeMillis());
                 captureVariables(session, timestamp, () -> {
-                    // In manual mode, don't auto-resume - let the user control execution
                 });
             }
 
@@ -132,8 +131,6 @@ public class DebuggerTracker {
             @Override
             public void sessionStopped() {
                 TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + System.currentTimeMillis() + "}");
-                // In manual mode, don't call onSessionStopped - keep the tracker active
-                // for subsequent debug sessions
                 activeSessions.remove(session);
             }
         };
@@ -175,7 +172,6 @@ public class DebuggerTracker {
             }
         };
 
-        // Extended fallback to 2 seconds to allow proper object toString() calculations
         AppExecutorUtil.getAppScheduledExecutorService().schedule(
                 safeComplete, 2000, TimeUnit.MILLISECONDS
         );
@@ -224,12 +220,10 @@ public class DebuggerTracker {
                                 typeStr = inferPrimitiveType(valStr);
                             }
 
-                            // Detect if the UI is trying to lazily evaluate this object in the background
                             boolean needsEvaluation = valStr.contains("Calculating") || valStr.contains("Collecting");
 
                             XDebuggerEvaluator evaluator = frame.getEvaluator();
                             if (needsEvaluation && evaluator != null && isValidExpression(varName)) {
-                                // Force synchronous evaluation of the toString() representation
                                 final String finalOriginalType = typeStr;
                                 evaluator.evaluate("String.valueOf(" + varName + ")", new XDebuggerEvaluator.XEvaluationCallback() {
                                     @Override
@@ -254,7 +248,6 @@ public class DebuggerTracker {
                                     }
                                 }, position);
                             } else if (isArrayOrListType(typeStr) && evaluator != null && isValidExpression(varName)) {
-                                // Handle arrays and lists by extracting first few elements
                                 String finalTypeStr = typeStr;
                                 extractArrayElements(evaluator, varName, typeStr, valStr, position,
                                         (enhancedValue) -> finishVariable(escapedName, finalTypeStr, enhancedValue));
@@ -292,14 +285,12 @@ public class DebuggerTracker {
 
     private static boolean isArrayOrListType(String type) {
         if (type == null) return false;
-        // Check for array types
         return type.contains("]@");
     }
 
     private static void extractArrayElements(XDebuggerEvaluator evaluator, String varName, String type,
                                              String originalValue, XSourcePosition position,
                                              Consumer<String> callback) {
-        // Try to get length first
         String lengthExpression = varName + ".length";
 
         evaluator.evaluate(lengthExpression, new XDebuggerEvaluator.XEvaluationCallback() {
@@ -327,7 +318,6 @@ public class DebuggerTracker {
                             extractElements(evaluator, varName, type, length, elementsToShow, position, callback);
 
                         } catch (NumberFormatException e) {
-                            // Failed to parse length, fall back to original value
                             callback.accept(originalValue);
                         }
                     }
@@ -339,7 +329,6 @@ public class DebuggerTracker {
 
             @Override
             public void errorOccurred(@NotNull String errorMessage) {
-                // Failed to get length, fall back to original value
                 callback.accept(originalValue);
             }
         }, position);
@@ -370,7 +359,6 @@ public class DebuggerTracker {
 
                         private void handleElementResult(int idx, String value) {
                             synchronized (elements) {
-                                // Ensure list is large enough
                                 while (elements.size() <= idx) {
                                     elements.add("?");
                                 }
@@ -378,7 +366,6 @@ public class DebuggerTracker {
                             }
 
                             if (pendingElements.decrementAndGet() == 0) {
-                                // All elements retrieved, format the result
                                 StringBuilder result = new StringBuilder("[");
                                 synchronized (elements) {
                                     for (int j = 0; j < elements.size(); j++) {
@@ -409,7 +396,6 @@ public class DebuggerTracker {
                     }
 
                     if (pendingElements.decrementAndGet() == 0) {
-                        // Format partial result
                         StringBuilder result = new StringBuilder("[");
                         synchronized (elements) {
                             for (int j = 0; j < elements.size(); j++) {
@@ -446,8 +432,6 @@ public class DebuggerTracker {
 
     private static boolean isValidExpression(String name) {
         if (name == null || name.isEmpty()) return false;
-        // Allows simple java identifiers like "i", "myVar", "this"
-        // Skips complex memory addresses or brackets like "[0]" which would fail String.valueOf()
         return name.matches("[a-zA-Z_$][a-zA-Z0-9_$]*");
     }
 

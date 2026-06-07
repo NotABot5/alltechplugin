@@ -15,10 +15,6 @@ import com.intellij.xdebugger.breakpoints.XLineBreakpointType;
 
 public class BreakpointSetup {
 
-    /**
-     * Sets line breakpoints on every executable line of every .java file
-     * inside the given folder (searched recursively).
-     */
     public static void setBreakpointsInFolder(Project project, String folderPath) {
         VirtualFile folder = LocalFileSystem.getInstance().findFileByPath(folderPath);
         if (folder == null || !folder.isDirectory()) {
@@ -52,10 +48,9 @@ public class BreakpointSetup {
         WriteAction.run(() -> {
             for (int line = 0; line < lineCount; line++) {
                 for (XLineBreakpointType<?> type : types) {
-                    // canPutAt is true only for valid, executable lines
                     if (type.canPutAt(file, line, project)) {
                         addBreakpoint(breakpointManager, type, file, line);
-                        break; // one breakpoint per line is enough
+                        break;
                     }
                 }
             }

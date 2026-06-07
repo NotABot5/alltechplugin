@@ -14,17 +14,13 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Reads timeline-log.json (one JSON object per line) and extracts "paused" entries.
- * A lightweight parser is used to avoid extra dependencies.
- */
 public class TimelineReader {
 
     public static class Entry {
         public final String file;
         public final int line;
         public final int iteration;
-        public final String variablesRaw; // content between [ ... ] for display
+        public final String variablesRaw;
 
         Entry(String file, int line, int iteration, String variablesRaw) {
             this.file = file;
@@ -38,10 +34,6 @@ public class TimelineReader {
     private static final Pattern ITER_P = Pattern.compile("\"iteration\":(-?\\d+)");
     private static final Pattern FILE_P = Pattern.compile("\"file\":\"((?:\\\\.|[^\"\\\\])*)\"");
 
-    /**
-     * Returns all "paused" entries recorded for the given line of the given file,
-     * ordered by iteration.
-     */
     @NotNull
     public static List<Entry> readEntriesForLine(@Nullable String logFilePath,
                                                  @NotNull String filePath,
@@ -86,7 +78,7 @@ public class TimelineReader {
         public final int iteration;
         public final String valueBefore;
         public final String valueAfter;
-        public final long timestamp; // Add timestamp field
+        public final long timestamp;
 
         VariableChange(String file, int line, int iteration, String valueBefore, String valueAfter, long timestamp) {
             this.file = file;
@@ -176,9 +168,7 @@ public class TimelineReader {
             e.printStackTrace();
         }
 
-        // Sort by filename first, then by timestamp
         changes.sort((a, b) -> {
-            // First sort by filename (case-insensitive)
             String fileA = new File(a.file).getName();
             String fileB = new File(b.file).getName();
             int fileComparison = fileA.compareToIgnoreCase(fileB);
@@ -187,7 +177,6 @@ public class TimelineReader {
                 return fileComparison;
             }
 
-            // If filenames are the same, sort by timestamp
             return Long.compare(a.timestamp, b.timestamp);
         });
 

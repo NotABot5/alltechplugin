@@ -35,7 +35,6 @@ public class TimelineToolWindowContent {
     }
 
     private void initializeUI() {
-        // Main panel with padding
         JPanel mainPanel = new JBPanel<>(new GridBagLayout());
         mainPanel.setBorder(JBUI.Borders.empty(10));
 
@@ -46,86 +45,77 @@ public class TimelineToolWindowContent {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.insets = JBUI.insets(5);
 
-        // Title
         JBLabel titleLabel = new JBLabel("StateLens");
         titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 16f));
         mainPanel.add(titleLabel, gbc);
 
-        // Status label
         gbc.gridy++;
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.PLAIN, 12f));
         mainPanel.add(statusLabel, gbc);
 
-        // Automatic Section
         gbc.gridy++;
         gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
         JBLabel automaticTitle = new JBLabel("Automatic");
         automaticTitle.setFont(automaticTitle.getFont().deriveFont(Font.BOLD, 14f));
         mainPanel.add(automaticTitle, gbc);
 
-        // Automatic run button
         gbc.gridy++;
         gbc.insets = JBUI.insets(5);
         automaticRunButton = new JButton("Automatic run");
         automaticRunButton.addActionListener(e -> startTracking(false));
         mainPanel.add(automaticRunButton, gbc);
 
-        // Keep breakpoints button
         gbc.gridy++;
         keepBreakpointsButton = new JButton("Run (keep breakpoints)");
         keepBreakpointsButton.addActionListener(e -> startTracking(true));
         mainPanel.add(keepBreakpointsButton, gbc);
 
-        // Manual Section
         gbc.gridy++;
         gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
         JBLabel manualTitle = new JBLabel("Manual");
         manualTitle.setFont(manualTitle.getFont().deriveFont(Font.BOLD, 14f));
         mainPanel.add(manualTitle, gbc);
 
-        // Start manual logging button
         gbc.gridy++;
         gbc.insets = JBUI.insets(5);
         startManualButton = new JButton("Start manual logging");
         startManualButton.addActionListener(e -> startManualLogging());
         mainPanel.add(startManualButton, gbc);
 
-        // Stop manual logging button
         gbc.gridy++;
         stopManualButton = new JButton("Stop manual logging");
         stopManualButton.addActionListener(e -> stopManualLogging());
         stopManualButton.setEnabled(false);
         mainPanel.add(stopManualButton, gbc);
 
-        // Manual Section
-        gbc.gridy++;
-        gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
-        JBLabel manualTitle2 = new JBLabel("Logged data");
-        manualTitle2.setFont(manualTitle2.getFont().deriveFont(Font.BOLD, 14f));
-        mainPanel.add(manualTitle2, gbc);
-
-        gbc.gridy++;
-        gbc.insets = JBUI.insets(5);
-        diffTextField = new JBTextField();
-        diffTextField.setToolTipText("Enter variable name to search for changes");
-        mainPanel.add(diffTextField, gbc);
-
-        // Third button - search for variable changes
-        gbc.gridy++;
-        JButton findChangesButton = new JButton("Find Variable Changes");
-        findChangesButton.addActionListener(e -> findVariableChanges());
-        mainPanel.add(findChangesButton, gbc);
-
-        // Clear log button
         gbc.gridy++;
         JButton clearLogButton = new JButton("Clear Log");
         clearLogButton.addActionListener(e -> clearLog());
         mainPanel.add(clearLogButton, gbc);
 
-        // Add Enter key support for the text field
-        diffTextField.addActionListener(e -> findVariableChanges());
+        gbc.gridy++;
+        gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
+        JBLabel loggedDataTitle = new JBLabel("Logged data");
+        loggedDataTitle.setFont(loggedDataTitle.getFont().deriveFont(Font.BOLD, 14f));
+        mainPanel.add(loggedDataTitle, gbc);
 
-        // Add to content panel
+        gbc.gridy++;
+        gbc.insets = JBUI.insets(5);
+        JBLabel variableNameLabel = new JBLabel("Variable name:");
+        variableNameLabel.setFont(variableNameLabel.getFont().deriveFont(Font.PLAIN, 12f));
+        mainPanel.add(variableNameLabel, gbc);
+
+        gbc.gridy++;
+        diffTextField = new JBTextField();
+        diffTextField.setToolTipText("Enter variable name to search for changes");
+        mainPanel.add(diffTextField, gbc);
+
+        gbc.gridy++;
+        JButton findChangesButton = new JButton("Find Variable Changes");
+        findChangesButton.addActionListener(e -> findVariableChanges());
+        mainPanel.add(findChangesButton, gbc);
+
+        diffTextField.addActionListener(e -> findVariableChanges());
         contentPanel.add(mainPanel, BorderLayout.NORTH);
     }
 
@@ -158,21 +148,17 @@ public class TimelineToolWindowContent {
             return;
         }
 
-        // Clear the log and reset counters when starting fresh tracking
         TimelineLogger.clear();
         DebuggerTracker.attach(project, this::stopTracking, true);
         this.shouldKeepBreakpoints = keepBreakpoints;
 
-        // When the debug process finishes on its own, clean up automatically.
         DebuggerTracker.attach(project, this::stopTracking, true);
 
-        // Set breakpoints on all .java files in the target folder
         String targetFolder = project.getBasePath();
         if(!keepBreakpoints) {
             BreakpointSetup.setBreakpointsInFolder(project, targetFolder);
         }
 
-        // Actually launch the program under the debugger so it starts running
         if (!startDebugSession()) {
             BreakpointSetup.removeAllBreakpoints(project);
             return;
@@ -270,7 +256,6 @@ public class TimelineToolWindowContent {
         }
         isTracking = false;
 
-        // Clean up breakpoints only if we shouldn't keep them
         if (!shouldKeepBreakpoints) {
             BreakpointSetup.removeAllBreakpoints(project);
         }
