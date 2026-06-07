@@ -41,7 +41,7 @@ public class TimelineToolWindowContent {
         gbc.insets = JBUI.insets(5);
 
         // Title
-        JBLabel titleLabel = new JBLabel("Timeline Debugger Tracker");
+        JBLabel titleLabel = new JBLabel("StateLens");
         titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 16f));
         mainPanel.add(titleLabel, gbc);
 
@@ -61,12 +61,6 @@ public class TimelineToolWindowContent {
         runButton2 = new JButton("Run (keep breakpoints)");
         runButton2.addActionListener(e -> startTracking(true));
         mainPanel.add(runButton2, gbc);
-
-        // Open log file button
-        gbc.gridy++;
-        JButton openLogButton = new JButton("Open Log File");
-        openLogButton.addActionListener(e -> openLogFile());
-        mainPanel.add(openLogButton, gbc);
 
         // Clear log button
         gbc.gridy++;

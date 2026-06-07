@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
 import com.intellij.util.concurrency.AppExecutorUtil;
 
 public class DebuggerTracker {
@@ -213,6 +215,11 @@ public class DebuggerTracker {
                                         finishVariable(escapedName, finalOriginalType, valStr);
                                     }
                                 }, position);
+                            } else if (isArrayOrListType(typeStr) && evaluator != null && isValidExpression(varName)) {
+                                // Handle arrays and lists by extracting first few elements
+                                String finalTypeStr = typeStr;
+                                extractArrayElements(evaluator, varName, typeStr, valStr, position,
+                                        (enhancedValue) -> finishVariable(escapedName, finalTypeStr, enhancedValue));
                             } else {
                                 finishVariable(escapedName, typeStr, valStr);
                             }
@@ -243,6 +250,144 @@ public class DebuggerTracker {
             @Override public void setMessage(@NotNull String message, Icon icon, @NotNull SimpleTextAttributes attributes, XDebuggerTreeNodeHyperlink link) {}
             @Override public boolean isObsolete() { return false; }
         });
+    }
+
+    private static boolean isArrayOrListType(String type) {
+        if (type == null) return false;
+        // Check for array types
+        return type.contains("]@");
+    }
+
+    private static void extractArrayElements(XDebuggerEvaluator evaluator, String varName, String type,
+                                             String originalValue, XSourcePosition position,
+                                             Consumer<String> callback) {
+        // Try to get length first
+        String lengthExpression = varName + ".length";
+
+        evaluator.evaluate(lengthExpression, new XDebuggerEvaluator.XEvaluationCallback() {
+            @Override
+            public void evaluated(@NotNull XValue lengthResult) {
+                lengthResult.computePresentation(new XValueNode() {
+                    @Override
+                    public void setPresentation(@Nullable Icon icon, @NotNull XValuePresentation presentation, boolean hasChildren) {
+                        handleLengthResult(renderPresentation(presentation));
+                    }
+                    @Override
+                    public void setPresentation(@Nullable Icon icon, @NotNull String lengthType, @NotNull String lengthValue, boolean hasChildren) {
+                        handleLengthResult(lengthValue);
+                    }
+
+                    private void handleLengthResult(String lengthStr) {
+                        try {
+                            int length = Integer.parseInt(lengthStr.trim());
+                            if (length == 0) {
+                                callback.accept("[]");
+                                return;
+                            }
+
+                            int elementsToShow = Math.min(length, 8);
+                            extractElements(evaluator, varName, type, length, elementsToShow, position, callback);
+
+                        } catch (NumberFormatException e) {
+                            // Failed to parse length, fall back to original value
+                            callback.accept(originalValue);
+                        }
+                    }
+
+                    @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+                    @Override public boolean isObsolete() { return false; }
+                }, XValuePlace.TREE);
+            }
+
+            @Override
+            public void errorOccurred(@NotNull String errorMessage) {
+                // Failed to get length, fall back to original value
+                callback.accept(originalValue);
+            }
+        }, position);
+    }
+
+    private static void extractElements(XDebuggerEvaluator evaluator, String varName, String type,
+                                        int totalLength, int elementsToShow, XSourcePosition position,
+                                        Consumer<String> callback) {
+        List<String> elements = new ArrayList<>();
+        AtomicInteger pendingElements = new AtomicInteger(elementsToShow);
+
+        for (int i = 0; i < elementsToShow; i++) {
+            String elementExpression = varName + "[" + i + "]";
+
+            final int index = i;
+            evaluator.evaluate(elementExpression, new XDebuggerEvaluator.XEvaluationCallback() {
+                @Override
+                public void evaluated(@NotNull XValue elementResult) {
+                    elementResult.computePresentation(new XValueNode() {
+                        @Override
+                        public void setPresentation(@Nullable Icon icon, @NotNull XValuePresentation presentation, boolean hasChildren) {
+                            handleElementResult(index, renderPresentation(presentation));
+                        }
+                        @Override
+                        public void setPresentation(@Nullable Icon icon, @NotNull String elementType, @NotNull String elementValue, boolean hasChildren) {
+                            handleElementResult(index, elementValue);
+                        }
+
+                        private void handleElementResult(int idx, String value) {
+                            synchronized (elements) {
+                                // Ensure list is large enough
+                                while (elements.size() <= idx) {
+                                    elements.add("?");
+                                }
+                                elements.set(idx, value);
+                            }
+
+                            if (pendingElements.decrementAndGet() == 0) {
+                                // All elements retrieved, format the result
+                                StringBuilder result = new StringBuilder("[");
+                                synchronized (elements) {
+                                    for (int j = 0; j < elements.size(); j++) {
+                                        if (j > 0) result.append(", ");
+                                        result.append(elements.get(j));
+                                    }
+                                }
+                                if (totalLength > elementsToShow) {
+                                    result.append(", ... (").append(totalLength - elementsToShow).append(" more)");
+                                }
+                                result.append("]");
+                                callback.accept(result.toString());
+                            }
+                        }
+
+                        @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+                        @Override public boolean isObsolete() { return false; }
+                    }, XValuePlace.TREE);
+                }
+
+                @Override
+                public void errorOccurred(@NotNull String errorMessage) {
+                    synchronized (elements) {
+                        while (elements.size() <= index) {
+                            elements.add("?");
+                        }
+                        elements.set(index, "ERROR");
+                    }
+
+                    if (pendingElements.decrementAndGet() == 0) {
+                        // Format partial result
+                        StringBuilder result = new StringBuilder("[");
+                        synchronized (elements) {
+                            for (int j = 0; j < elements.size(); j++) {
+                                if (j > 0) result.append(", ");
+                                result.append(elements.get(j));
+                            }
+                        }
+                        if (totalLength > elementsToShow) {
+                            result.append(", ... (").append(totalLength - elementsToShow).append(" more)");
+                        }
+                        result.append("]");
+                        callback.accept(result.toString());
+                    }
+                }
+            }, position);
+        }
     }
 
     private static String renderPresentation(XValuePresentation presentation) {
