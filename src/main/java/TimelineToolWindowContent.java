@@ -62,12 +62,6 @@ public class TimelineToolWindowContent {
         runButton2.addActionListener(e -> startTracking(true));
         mainPanel.add(runButton2, gbc);
 
-        // Open log file button
-        gbc.gridy++;
-        JButton openLogButton = new JButton("Open Log File");
-        openLogButton.addActionListener(e -> openLogFile());
-        mainPanel.add(openLogButton, gbc);
-
         // Clear log button
         gbc.gridy++;
         JButton clearLogButton = new JButton("Clear Log");

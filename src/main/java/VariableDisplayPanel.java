@@ -108,11 +108,13 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         String displayValue = formatValue(var.value, type);
 
         // 3. Equals sign
-        if (!displayValue.equals("")) doc.insertString(doc.getLength(), " = ", getStyle(JBColor.foreground(), false));
+        if (!displayValue.equals("") && !displayValue.contains("Collecting data") && !displayValue.contains("size =")) doc.insertString(doc.getLength(), " = ", getStyle(JBColor.foreground(), false));
 
         // 4. Value (Syntax highlighted)
         Color valueColor = getValueColor(var.value, type);
-        doc.insertString(doc.getLength(), displayValue + ";\n", getStyle(valueColor, false));
+        if (!displayValue.contains("Collecting data") && !displayValue.contains("size =")) {
+            doc.insertString(doc.getLength(), displayValue + ";\n", getStyle(valueColor, false));
+        }
     }
 
     private String formatValue(String value, String type) {
