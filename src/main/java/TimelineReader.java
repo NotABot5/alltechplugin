@@ -138,6 +138,8 @@ public class TimelineReader {
         if (logFilePath == null) return changes;
 
         Map<String, String> lastValues = new HashMap<>();
+        String previousFile = null;
+        int previousLine = -1;
 
         try (BufferedReader reader = new BufferedReader(new FileReader(logFilePath))) {
             String raw;
@@ -152,7 +154,12 @@ public class TimelineReader {
                 String locationKey = parsedFile + ":" + parsedLine + ":" + iteration;
                 String variables = extractVariables(raw);
 
-                if (variables.isEmpty()) continue;
+                if (variables.isEmpty()) {
+                    // Update previous values even for empty variables
+                    previousFile = parsedFile;
+                    previousLine = parsedLine;
+                    continue;
+                }
 
                 String[] entries = variables.split("\\},\\{");
                 for (String entry : entries) {
@@ -165,12 +172,20 @@ public class TimelineReader {
                     String previousValue = lastValues.get(name);
 
                     if (previousValue != null && !previousValue.equals(currentValue)) {
-                        changes.add(new VariableChange(parsedFile, parsedLine, iteration,
+                        // Use previous file and line instead of current ones
+                        String changeFile = (previousFile != null) ? previousFile : parsedFile;
+                        int changeLine = (previousLine != -1) ? previousLine : parsedLine;
+
+                        changes.add(new VariableChange(changeFile, changeLine, iteration,
                                 previousValue, currentValue, timestamp));
                     }
 
                     lastValues.put(name, currentValue);
                 }
+
+                // Update previous values after processing this entry
+                previousFile = parsedFile;
+                previousLine = parsedLine;
             }
         } catch (IOException e) {
             e.printStackTrace();
