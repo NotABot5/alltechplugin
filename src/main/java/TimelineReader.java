@@ -1,6 +1,8 @@
+import com.intellij.ui.JBColor;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.awt.*;
 import java.io.BufferedReader;
 import java.io.FileReader;
 import java.io.IOException;
@@ -154,7 +156,11 @@ public class TimelineReader {
 
                 // Check if this variable changed from the previous occurrence
                 if (previousValue != null && !previousValue.equals(currentValue)) {
-                    changes.add(new VariableChange(file, line, iteration, previousValue, currentValue));
+                    if (!(!currentValue.equals("") && !currentValue.contains("Collecting data") && !currentValue.contains("size ="))) {}
+                    else if (!(!currentValue.contains("Collecting data") && !currentValue.contains("size ="))) {}
+                    else if (!(!previousValue.equals("") && !previousValue.contains("Collecting data") && !previousValue.contains("size ="))) {}
+                    else if (!(!previousValue.contains("Collecting data") && !previousValue.contains("size ="))) {}
+                    else changes.add(new VariableChange(file, line, iteration, previousValue, currentValue));
                 }
 
                 // Update tracking for this variable
