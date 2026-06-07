@@ -97,7 +97,15 @@ public class TimelineToolWindowContent {
         stopManualButton.setEnabled(false);
         mainPanel.add(stopManualButton, gbc);
 
+        // Manual Section
         gbc.gridy++;
+        gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
+        JBLabel manualTitle2 = new JBLabel("Logged data");
+        manualTitle2.setFont(manualTitle2.getFont().deriveFont(Font.BOLD, 14f));
+        mainPanel.add(manualTitle2, gbc);
+
+        gbc.gridy++;
+        gbc.insets = JBUI.insets(5);
         diffTextField = new JBTextField();
         diffTextField.setToolTipText("Enter variable name to search for changes");
         mainPanel.add(diffTextField, gbc);
