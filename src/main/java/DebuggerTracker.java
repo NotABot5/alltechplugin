@@ -165,11 +165,17 @@ public class DebuggerTracker {
         final int lineForLog = line;
         final int iterationForLog = iteration;
 
-        List<String> variableEntries = Collections.synchronizedList(new ArrayList<>());
+        // Use a Map to deduplicate variables by name
+        Map<String, String> variableMap = Collections.synchronizedMap(new HashMap<>());
 
         AtomicBoolean completed = new AtomicBoolean(false);
         Runnable safeComplete = () -> {
             if (completed.compareAndSet(false, true)) {
+                // Convert map to list for logging
+                List<String> variableEntries = new ArrayList<>();
+                synchronized (variableMap) {
+                    variableEntries.addAll(variableMap.values());
+                }
                 logResults(timestamp, fileForLog, lineForLog, iterationForLog, variableEntries);
                 onComplete.run();
             }
@@ -219,54 +225,61 @@ public class DebuggerTracker {
                         }
 
                         private void handlePresentation(String originalType, String valStr) {
-                            String typeStr = originalType;
-                            if (typeStr == null || typeStr.isEmpty()) {
-                                typeStr = inferPrimitiveType(valStr);
-                            }
+                            // ── 1.  Work out the type that will be written to JSON ────────────
+                            String typeStr = (originalType == null || originalType.isEmpty())
+                                    ? inferPrimitiveType(valStr)
+                                    : originalType;
 
-                            // Detect if the UI is trying to lazily evaluate this object in the background
-                            boolean needsEvaluation = valStr.contains("Calculating") || valStr.contains("Collecting");
+                            // ── 2.  Decide what extra processing (if any) is required ─────────
+                            boolean lazyValue     = valStr.contains("Calculating") || valStr.contains("Collecting");
+                            boolean listPlaceholder = looksLikeListPlaceholder(valStr);              // "size = N"
+                            boolean arrayOrList     = isArrayOrListType(typeStr) || listPlaceholder;
 
                             XDebuggerEvaluator evaluator = frame.getEvaluator();
-                            if (needsEvaluation && evaluator != null && isValidExpression(varName)) {
-                                // Force synchronous evaluation of the toString() representation
-                                final String finalOriginalType = typeStr;
+                            boolean canEvaluate = evaluator != null && isValidExpression(varName);
+
+                            // ── 3.  Handle the three main scenarios ───────────────────────────
+                            if (lazyValue && canEvaluate) {
+                                // Force toString() so we get a real value instead of "Collecting…"
+                                final String finalType = typeStr;
                                 evaluator.evaluate("String.valueOf(" + varName + ")", new XDebuggerEvaluator.XEvaluationCallback() {
-                                    @Override
-                                    public void evaluated(@NotNull XValue evalResult) {
-                                        evalResult.computePresentation(new XValueNode() {
-                                            @Override
-                                            public void setPresentation(@Nullable Icon icon, @NotNull XValuePresentation evalPresentation, boolean hasChildren) {
-                                                finishVariable(escapedName, finalOriginalType, renderPresentation(evalPresentation));
-                                            }
-                                            @Override
-                                            public void setPresentation(@Nullable Icon icon, @NotNull String type, @NotNull String value, boolean hasChildren) {
-                                                finishVariable(escapedName, finalOriginalType, value);
-                                            }
-                                            @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator fullValueEvaluator) {}
+                                    @Override public void evaluated(@NotNull XValue x) {
+                                        x.computePresentation(new XValueNode() {
+                                            @Override public void setPresentation(@Nullable Icon i,@NotNull XValuePresentation p,boolean h){
+                                                finishVariable(escapedName, finalType, renderPresentation(p)); }
+                                            @Override public void setPresentation(@Nullable Icon i,@NotNull String t,@NotNull String v,boolean h){
+                                                finishVariable(escapedName, finalType, v); }
+                                            @Override public void setFullValueEvaluator(@NotNull XFullValueEvaluator e) {}
                                             @Override public boolean isObsolete() { return false; }
                                         }, XValuePlace.TREE);
                                     }
-
-                                    @Override
-                                    public void errorOccurred(@NotNull String errorMessage) {
-                                        finishVariable(escapedName, finalOriginalType, valStr);
+                                    @Override public void errorOccurred(@NotNull String msg) {
+                                        finishVariable(escapedName, finalType, valStr);
                                     }
                                 }, position);
-                            } else if (isArrayOrListType(typeStr) && evaluator != null && isValidExpression(varName)) {
-                                // Handle arrays and lists by extracting first few elements
-                                String finalTypeStr = typeStr;
-                                extractArrayElements(evaluator, varName, typeStr, valStr, position,
-                                        (enhancedValue) -> finishVariable(escapedName, finalTypeStr, enhancedValue));
-                            } else {
-                                finishVariable(escapedName, typeStr, valStr);
+                                return;
                             }
+
+                            if (arrayOrList && canEvaluate) {
+                                // Extract first few elements for arrays / java.util.List
+                                String effectiveType = typeStr.isEmpty() ? "java.util.List" : typeStr;
+                                extractArrayElements(evaluator, varName, effectiveType, valStr, position,
+                                        enhanced -> finishVariable(escapedName, effectiveType, enhanced));
+                                return;
+                            }
+
+                            // Fallback: log exactly what we already have
+                            finishVariable(escapedName, typeStr, valStr);
                         }
 
                         private void finishVariable(String name, String tStr, String vStr) {
                             String finalType = tStr != null ? tStr : "";
                             String finalValue = vStr != null ? vStr : "";
-                            variableEntries.add("{\"name\":\"" + name + "\",\"type\":\"" + escapeJson(finalType) + "\",\"value\":\"" + escapeJson(finalValue) + "\"}");
+                            String variableEntry = "{\"name\":\"" + name + "\",\"type\":\"" + escapeJson(finalType) + "\",\"value\":\"" + escapeJson(finalValue) + "\"}";
+
+                            // Store in map to prevent duplicates (last one wins)
+                            variableMap.put(name, variableEntry);
+
                             if (pendingPresentations.decrementAndGet() == 0) checkComplete();
                         }
 
@@ -288,6 +301,11 @@ public class DebuggerTracker {
             @Override public void setMessage(@NotNull String message, Icon icon, @NotNull SimpleTextAttributes attributes, XDebuggerTreeNodeHyperlink link) {}
             @Override public boolean isObsolete() { return false; }
         });
+    }
+
+    private static boolean looksLikeListPlaceholder(String value) {
+        // Matches "size = 0", "size = 12",  "size = 3  (id=123)", etc.
+        return value != null && value.trim().matches("size\\s*=\\s*\\d+.*");
     }
 
     private static boolean isArrayOrListType(String type) {
