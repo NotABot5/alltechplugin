@@ -6,9 +6,11 @@ import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBPanel;
+import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.JBUI;
 
 import javax.swing.*;
+import java.util.List;
 import java.awt.*;
 
 public class TimelineToolWindowContent {
@@ -17,6 +19,7 @@ public class TimelineToolWindowContent {
     private final JBLabel statusLabel;
     private JButton runButton;
     private JButton runButton2;
+    private JBTextField diffTextField;
     private boolean isTracking = false;
     private boolean shouldKeepBreakpoints = false;
 
@@ -62,14 +65,52 @@ public class TimelineToolWindowContent {
         runButton2.addActionListener(e -> startTracking(true));
         mainPanel.add(runButton2, gbc);
 
+        gbc.gridy++;
+        diffTextField = new JBTextField();
+        diffTextField.setToolTipText("Enter variable name to search for changes");
+        mainPanel.add(diffTextField, gbc);
+
+        // Third button - search for variable changes
+        gbc.gridy++;
+        JButton findChangesButton = new JButton("Find Variable Changes");
+        findChangesButton.addActionListener(e -> findVariableChanges());
+        mainPanel.add(findChangesButton, gbc);
+
         // Clear log button
         gbc.gridy++;
         JButton clearLogButton = new JButton("Clear Log");
         clearLogButton.addActionListener(e -> clearLog());
         mainPanel.add(clearLogButton, gbc);
 
+        // Add Enter key support for the text field
+        diffTextField.addActionListener(e -> findVariableChanges());
+
         // Add to content panel
         contentPanel.add(mainPanel, BorderLayout.NORTH);
+    }
+
+    private void findVariableChanges() {
+        String variableName = diffTextField.getText().trim();
+        if (variableName.isEmpty()) {
+            Messages.showWarningDialog(project,
+                    "Please enter a variable name to search for.",
+                    "Variable Name Required");
+            return;
+        }
+
+        List<TimelineReader.VariableChange> changes =
+                TimelineReader.findSpecificVariableChanges(TimelineLogger.getFilePath(), variableName);
+
+        if (changes.isEmpty()) {
+            Messages.showInfoMessage(project,
+                    String.format("No changes found for variable '%s'.\n\nThis could mean:\n" +
+                            "• The variable doesn't exist in the log\n" +
+                            "• The variable never changed its value\n" +
+                            "• The variable name is case-sensitive", variableName),
+                    "No Changes Found");
+        } else {
+            new VariableChangesDialog(project, variableName, changes).show();
+        }
     }
 
     private void startTracking(boolean keepBreakpoints) {
