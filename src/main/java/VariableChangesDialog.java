@@ -124,6 +124,7 @@ public class VariableChangesDialog extends DialogWrapper {
                 case 2: return change.iteration;
                 case 3: return change.valueBefore;
                 case 4: return change.valueAfter;
+                // Note: timestamp is not displayed but used for sorting
                 default: return "";
             }
         }

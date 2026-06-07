@@ -4,6 +4,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.awt.*;
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -85,29 +86,30 @@ public class TimelineReader {
         public final int iteration;
         public final String valueBefore;
         public final String valueAfter;
+        public final long timestamp; // Add timestamp field
 
-        VariableChange(String file, int line, int iteration, String valueBefore, String valueAfter) {
+        VariableChange(String file, int line, int iteration, String valueBefore, String valueAfter, long timestamp) {
             this.file = file;
             this.line = line;
             this.iteration = iteration;
             this.valueBefore = valueBefore;
             this.valueAfter = valueAfter;
+            this.timestamp = timestamp;
         }
     }
 
-    private static String extractVariableValue(String variablesRaw, String variableName) {
-        if (variablesRaw == null || variablesRaw.trim().isEmpty()) {
-            return null;
-        }
+    private static final Pattern TIMESTAMP_P = Pattern.compile("\"timestamp\":(\\d+)");
 
-        String[] entries = variablesRaw.split("\\},\\{");
-        for (String entry : entries) {
-            String cleanEntry = entry.replace("{", "").replace("}", "");
+    private static long longGroup(Pattern p, String s, long def) {
+        Matcher m = p.matcher(s);
+        return m.find() ? Long.parseLong(m.group(1)) : def;
+    }
 
-            String name = extractValue(cleanEntry, "name");
-            if (variableName.equals(name)) {
-                return extractValue(cleanEntry, "value");
-            }
+    private static String extractVariableValue(String json, String key) {
+        Pattern pattern = Pattern.compile("\"" + key + "\":\"((?:\\\\.|[^\"\\\\])*)\"");
+        Matcher matcher = pattern.matcher(json);
+        if (matcher.find()) {
+            return unescape(matcher.group(1));
         }
         return null;
     }
@@ -135,42 +137,59 @@ public class TimelineReader {
         List<VariableChange> changes = new ArrayList<>();
         if (logFilePath == null) return changes;
 
-        String previousValue = null;
-        String previousFile = null;
-        int previousLine = -1;
+        Map<String, String> lastValues = new HashMap<>();
 
         try (BufferedReader reader = new BufferedReader(new FileReader(logFilePath))) {
             String raw;
             while ((raw = reader.readLine()) != null) {
                 if (!raw.contains("\"event\":\"paused\"")) continue;
 
-                int line = intGroup(LINE_P, raw, -1);
-                if (line == -1) continue;
-
-                String file = unescape(strGroup(FILE_P, raw));
+                String parsedFile = unescape(strGroup(FILE_P, raw));
+                int parsedLine = intGroup(LINE_P, raw, -1);
                 int iteration = intGroup(ITER_P, raw, 0);
-                String vars = extractVariables(raw);
+                long timestamp = longGroup(TIMESTAMP_P, raw, 0);
 
-                String currentValue = extractVariableValue(vars, variableName);
-                if (currentValue == null) continue; // Variable not found in this entry
+                String locationKey = parsedFile + ":" + parsedLine + ":" + iteration;
+                String variables = extractVariables(raw);
 
-                // Check if this variable changed from the previous occurrence
-                if (previousValue != null && !previousValue.equals(currentValue)) {
-                    if (!(!currentValue.equals("") && !currentValue.contains("Collecting data") && !currentValue.contains("size ="))) {}
-                    else if (!(!currentValue.contains("Collecting data") && !currentValue.contains("size ="))) {}
-                    else if (!(!previousValue.equals("") && !previousValue.contains("Collecting data") && !previousValue.contains("size ="))) {}
-                    else if (!(!previousValue.contains("Collecting data") && !previousValue.contains("size ="))) {}
-                    else changes.add(new VariableChange(file, line, iteration, previousValue, currentValue));
+                if (variables.isEmpty()) continue;
+
+                String[] entries = variables.split("\\},\\{");
+                for (String entry : entries) {
+                    String cleanEntry = entry.replace("{", "").replace("}", "");
+
+                    String name = extractVariableValue(cleanEntry, "name");
+                    if (!variableName.equals(name)) continue;
+
+                    String currentValue = extractVariableValue(cleanEntry, "value");
+                    String previousValue = lastValues.get(name);
+
+                    if (previousValue != null && !previousValue.equals(currentValue)) {
+                        changes.add(new VariableChange(parsedFile, parsedLine, iteration,
+                                previousValue, currentValue, timestamp));
+                    }
+
+                    lastValues.put(name, currentValue);
                 }
-
-                // Update tracking for this variable
-                previousValue = currentValue;
-                previousFile = file;
-                previousLine = line;
             }
         } catch (IOException e) {
             e.printStackTrace();
         }
+
+        // Sort by filename first, then by timestamp
+        changes.sort((a, b) -> {
+            // First sort by filename (case-insensitive)
+            String fileA = new File(a.file).getName();
+            String fileB = new File(b.file).getName();
+            int fileComparison = fileA.compareToIgnoreCase(fileB);
+
+            if (fileComparison != 0) {
+                return fileComparison;
+            }
+
+            // If filenames are the same, sort by timestamp
+            return Long.compare(a.timestamp, b.timestamp);
+        });
 
         return changes;
     }
