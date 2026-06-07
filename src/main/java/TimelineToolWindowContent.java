@@ -17,10 +17,13 @@ public class TimelineToolWindowContent {
     private final Project project;
     private final JPanel contentPanel;
     private final JBLabel statusLabel;
-    private JButton runButton;
-    private JButton runButton2;
     private JBTextField diffTextField;
+    private JButton automaticRunButton;
+    private JButton keepBreakpointsButton;
+    private JButton startManualButton;
+    private JButton stopManualButton;
     private boolean isTracking = false;
+    private boolean isManualLogging = false;
     private boolean shouldKeepBreakpoints = false;
 
     public TimelineToolWindowContent(Project project) {
@@ -53,17 +56,46 @@ public class TimelineToolWindowContent {
         statusLabel.setFont(statusLabel.getFont().deriveFont(Font.PLAIN, 12f));
         mainPanel.add(statusLabel, gbc);
 
-        // First button - removes breakpoints after run
+        // Automatic Section
         gbc.gridy++;
-        runButton = new JButton("Automatic run");
-        runButton.addActionListener(e -> startTracking(false));
-        mainPanel.add(runButton, gbc);
+        gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
+        JBLabel automaticTitle = new JBLabel("Automatic");
+        automaticTitle.setFont(automaticTitle.getFont().deriveFont(Font.BOLD, 14f));
+        mainPanel.add(automaticTitle, gbc);
 
-        // Second button - keeps breakpoints after run
+        // Automatic run button
         gbc.gridy++;
-        runButton2 = new JButton("Run (keep breakpoints)");
-        runButton2.addActionListener(e -> startTracking(true));
-        mainPanel.add(runButton2, gbc);
+        gbc.insets = JBUI.insets(5);
+        automaticRunButton = new JButton("Automatic run");
+        automaticRunButton.addActionListener(e -> startTracking(false));
+        mainPanel.add(automaticRunButton, gbc);
+
+        // Keep breakpoints button
+        gbc.gridy++;
+        keepBreakpointsButton = new JButton("Run (keep breakpoints)");
+        keepBreakpointsButton.addActionListener(e -> startTracking(true));
+        mainPanel.add(keepBreakpointsButton, gbc);
+
+        // Manual Section
+        gbc.gridy++;
+        gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
+        JBLabel manualTitle = new JBLabel("Manual");
+        manualTitle.setFont(manualTitle.getFont().deriveFont(Font.BOLD, 14f));
+        mainPanel.add(manualTitle, gbc);
+
+        // Start manual logging button
+        gbc.gridy++;
+        gbc.insets = JBUI.insets(5);
+        startManualButton = new JButton("Start manual logging");
+        startManualButton.addActionListener(e -> startManualLogging());
+        mainPanel.add(startManualButton, gbc);
+
+        // Stop manual logging button
+        gbc.gridy++;
+        stopManualButton = new JButton("Stop manual logging");
+        stopManualButton.addActionListener(e -> stopManualLogging());
+        stopManualButton.setEnabled(false);
+        mainPanel.add(stopManualButton, gbc);
 
         gbc.gridy++;
         diffTextField = new JBTextField();
@@ -120,11 +152,11 @@ public class TimelineToolWindowContent {
 
         // Clear the log and reset counters when starting fresh tracking
         TimelineLogger.clear();
-        DebuggerTracker.attach(project, this::stopTracking);
+        DebuggerTracker.attach(project, this::stopTracking, true);
         this.shouldKeepBreakpoints = keepBreakpoints;
 
         // When the debug process finishes on its own, clean up automatically.
-        DebuggerTracker.attach(project, this::stopTracking);
+        DebuggerTracker.attach(project, this::stopTracking, true);
 
         // Set breakpoints on all .java files in the target folder
         String targetFolder = project.getBasePath();
@@ -139,12 +171,55 @@ public class TimelineToolWindowContent {
         }
 
         isTracking = true;
-        runButton.setEnabled(false);                    // disabled while running
-        runButton2.setEnabled(false);     // disabled while running
-        runButton.setText("Running…");
-        runButton2.setText("Running…");
+        updateButtonStates();
         statusLabel.setText("Timeline Watch: Active ✓");
         statusLabel.setForeground(new Color(76, 175, 80)); // Green
+    }
+
+    private void startManualLogging() {
+        if (isManualLogging) {
+            return;
+        }
+
+        TimelineLogger.enableLogging();
+        DebuggerTracker.attach(project, this::stopManualLogging,false);
+
+        isManualLogging = true;
+        updateButtonStates();
+        statusLabel.setText("Manual Logging: Active ✓");
+        statusLabel.setForeground(new Color(76, 175, 80)); // Green
+    }
+
+    private void stopManualLogging() {
+        if (!isManualLogging) {
+            return;
+        }
+
+        isManualLogging = false;
+        DebuggerTracker.detach();
+        TimelineLogger.disableLogging();
+
+        updateButtonStates();
+        statusLabel.setText("Manual Logging: Inactive");
+        statusLabel.setForeground(UIManager.getColor("Label.foreground"));
+    }
+
+    private void updateButtonStates() {
+        boolean canStartAutomatic = !isTracking && !isManualLogging;
+        boolean canStartManual = !isTracking && !isManualLogging;
+
+        automaticRunButton.setEnabled(canStartAutomatic);
+        keepBreakpointsButton.setEnabled(canStartAutomatic);
+        startManualButton.setEnabled(canStartManual);
+        stopManualButton.setEnabled(isManualLogging);
+
+        if (isTracking) {
+            automaticRunButton.setText("Running…");
+            keepBreakpointsButton.setText("Running…");
+        } else {
+            automaticRunButton.setText("Automatic run");
+            keepBreakpointsButton.setText("Run (keep breakpoints)");
+        }
     }
 
     private boolean startDebugSession() {
@@ -195,22 +270,9 @@ public class TimelineToolWindowContent {
         DebuggerTracker.detach();
         TimelineLogger.disableLogging();
 
-        runButton.setEnabled(true);                     // re-enable for the next run
-        runButton2.setEnabled(true);      // re-enable for the next run
-        runButton.setText("Automatic run");
-        runButton2.setText("Run (keep breakpoints)");
+        updateButtonStates();
         statusLabel.setText("Timeline Watch: Inactive");
         statusLabel.setForeground(UIManager.getColor("Label.foreground"));
-    }
-
-    private void openLogFile() {
-        String logPath = project.getBasePath() + "/timeline-log.json";
-        Messages.showInfoMessage(project,
-                "Log file location:\n" + logPath,
-                "Timeline Log Location");
-
-        // You could also add code here to open the file in the editor
-        // FileEditorManager.getInstance(project).openFile(...)
     }
 
     private void clearLog() {
