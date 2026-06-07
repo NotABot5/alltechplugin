@@ -28,7 +28,7 @@ public class VariableChangesDialog extends DialogWrapper {
         this.table = new JBTable(new VariableChangesTableModel());
         setupTable();
 
-        setTitle("Variable Changes: " + variableName);
+        setTitle("Delta LookUp");
         setModal(false);
         init();
     }
@@ -73,7 +73,7 @@ public class VariableChangesDialog extends DialogWrapper {
         mainPanel.setBorder(JBUI.Borders.empty(10));
 
         JLabel headerLabel = new JLabel(String.format(
-                "<html><b>Found %d change%s for variable '%s'</b></html>",
+                "<html><b>Found %d change%s for '%s'</b></html>",
                 changes.size(), changes.size() == 1 ? "" : "s", variableName));
         headerLabel.setBorder(JBUI.Borders.empty(0, 0, 10, 0));
         mainPanel.add(headerLabel, BorderLayout.NORTH);

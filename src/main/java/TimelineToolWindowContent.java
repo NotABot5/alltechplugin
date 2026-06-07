@@ -55,35 +55,35 @@ public class TimelineToolWindowContent {
 
         gbc.gridy++;
         gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
-        JBLabel automaticTitle = new JBLabel("Automatic");
+        JBLabel automaticTitle = new JBLabel("Automatic Debugging");
         automaticTitle.setFont(automaticTitle.getFont().deriveFont(Font.BOLD, 14f));
         mainPanel.add(automaticTitle, gbc);
 
         gbc.gridy++;
         gbc.insets = JBUI.insets(5);
-        automaticRunButton = new JButton("Automatic run");
+        automaticRunButton = new JButton("Fully automatic");
         automaticRunButton.addActionListener(e -> startTracking(false));
         mainPanel.add(automaticRunButton, gbc);
 
         gbc.gridy++;
-        keepBreakpointsButton = new JButton("Run (keep breakpoints)");
+        keepBreakpointsButton = new JButton("Manual breakpoints");
         keepBreakpointsButton.addActionListener(e -> startTracking(true));
         mainPanel.add(keepBreakpointsButton, gbc);
 
         gbc.gridy++;
         gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
-        JBLabel manualTitle = new JBLabel("Manual");
+        JBLabel manualTitle = new JBLabel("Manual Debugging");
         manualTitle.setFont(manualTitle.getFont().deriveFont(Font.BOLD, 14f));
         mainPanel.add(manualTitle, gbc);
 
         gbc.gridy++;
         gbc.insets = JBUI.insets(5);
-        startManualButton = new JButton("Start manual logging");
+        startManualButton = new JButton("Start tracking");
         startManualButton.addActionListener(e -> startManualLogging());
         mainPanel.add(startManualButton, gbc);
 
         gbc.gridy++;
-        stopManualButton = new JButton("Stop manual logging");
+        stopManualButton = new JButton("Stop tracking");
         stopManualButton.addActionListener(e -> stopManualLogging());
         stopManualButton.setEnabled(false);
         mainPanel.add(stopManualButton, gbc);
@@ -95,7 +95,7 @@ public class TimelineToolWindowContent {
 
         gbc.gridy++;
         gbc.insets = JBUI.insets(15, 5, 5, 5); // Extra top margin for section spacing
-        JBLabel loggedDataTitle = new JBLabel("Logged data");
+        JBLabel loggedDataTitle = new JBLabel("Delta LookUp");
         loggedDataTitle.setFont(loggedDataTitle.getFont().deriveFont(Font.BOLD, 14f));
         mainPanel.add(loggedDataTitle, gbc);
 
@@ -111,7 +111,7 @@ public class TimelineToolWindowContent {
         mainPanel.add(diffTextField, gbc);
 
         gbc.gridy++;
-        JButton findChangesButton = new JButton("Find Variable Changes");
+        JButton findChangesButton = new JButton("Find Changes");
         findChangesButton.addActionListener(e -> findVariableChanges());
         mainPanel.add(findChangesButton, gbc);
 
