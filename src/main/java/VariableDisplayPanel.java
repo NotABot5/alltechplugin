@@ -16,7 +16,9 @@ import javax.swing.text.Document;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import java.awt.*;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -25,10 +27,28 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
     private final JPanel contentPanel;
     private final JBScrollPane scrollPane;
     private final JTextPane textPane;
+    private final JButton filterButton;
+
+    private List<Variable> currentVariables = new java.util.ArrayList<>();
+    private final Set<String> unselectedVariables = new HashSet<>();
 
     public VariableDisplayPanel(@Nullable Project project) {
         super(new BorderLayout());
         this.project = project;
+
+        // Top panel for the filter dropdown
+        JPanel topPanel = new JBPanel<>(new BorderLayout());
+        topPanel.setBorder(JBUI.Borders.empty(5, 5, 0, 5));
+
+        filterButton = new JButton("Filter Variables ▼");
+        filterButton.setFocusable(false);
+        filterButton.addActionListener(e -> showFilterPopup());
+
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        buttonPanel.add(filterButton);
+        topPanel.add(buttonPanel, BorderLayout.WEST);
+
+        add(topPanel, BorderLayout.NORTH);
 
         contentPanel = new JBPanel<>(new BorderLayout());
         contentPanel.setBorder(JBUI.Borders.empty(15));
@@ -54,7 +74,47 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         add(scrollPane, BorderLayout.CENTER);
     }
 
+    private void showFilterPopup() {
+        JPopupMenu popupMenu = new JPopupMenu();
+
+        if (currentVariables.isEmpty()) {
+            JMenuItem emptyItem = new JMenuItem("No variables available");
+            emptyItem.setEnabled(false);
+            popupMenu.add(emptyItem);
+        } else {
+            for (Variable var : currentVariables) {
+                // Formatting display string to type + name, excluding the value
+                String displayName = getSimplifiedType(var.type) + " " + var.name;
+                JCheckBoxMenuItem item = new JCheckBoxMenuItem(displayName, !unselectedVariables.contains(var.name));
+
+                item.addActionListener(e -> {
+                    if (item.isSelected()) {
+                        unselectedVariables.remove(var.name);
+                    } else {
+                        unselectedVariables.add(var.name);
+                    }
+                    refreshDisplay();
+
+                    // Keep popup open for multiple selections
+                    SwingUtilities.invokeLater(() -> {
+                        if (filterButton.isShowing()) {
+                            popupMenu.show(filterButton, 0, filterButton.getHeight());
+                        }
+                    });
+                });
+                popupMenu.add(item);
+            }
+        }
+
+        popupMenu.show(filterButton, 0, filterButton.getHeight());
+    }
+
     public void displayVariables(@NotNull TimelineReader.Entry entry) {
+        currentVariables = parseVariables(entry.variablesRaw);
+        refreshDisplay();
+    }
+
+    private void refreshDisplay() {
         textPane.setText("");
         Document doc = textPane.getDocument();
 
@@ -69,13 +129,19 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
             doc.insertString(doc.getLength(), "VARIABLES AND OBJECTS:\n", headerStyle);
             doc.insertString(doc.getLength(), "──────────────────────────────\n\n", getStyle(JBColor.GRAY));
 
-            List<Variable> variables = parseVariables(entry.variablesRaw);
-
-            if (variables.isEmpty()) {
+            if (currentVariables.isEmpty()) {
                 doc.insertString(doc.getLength(), "No variables at this execution point", getStyle(JBColor.GRAY, true));
             } else {
-                for (Variable var : variables) {
-                    appendVariable(doc, var);
+                boolean anyDisplayed = false;
+                for (Variable var : currentVariables) {
+                    if (!unselectedVariables.contains(var.name)) {
+                        appendVariable(doc, var);
+                        anyDisplayed = true;
+                    }
+                }
+
+                if (!anyDisplayed) {
+                    doc.insertString(doc.getLength(), "All variables are filtered out", getStyle(JBColor.GRAY, true));
                 }
             }
         } catch (BadLocationException e) {
@@ -87,17 +153,21 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         SwingUtilities.invokeLater(() -> scrollPane.getViewport().setViewPosition(new Point(0, 0)));
     }
 
+    private String getSimplifiedType(String type) {
+        String simplified = type.isEmpty() ? "var" : type;
+        if (simplified.startsWith("java.lang.")) {
+            simplified = simplified.substring(10);
+        }
+        return simplified;
+    }
+
     private void appendVariable(Document doc, Variable var) throws BadLocationException {
         // We want to format like: Type name = value;
         // e.g., int i = 2;
         // String text = "hello";
 
         // 1. Type (Keyword color, usually orange/purple)
-        String type = var.type.isEmpty() ? "var" : var.type;
-        // Simplify Java types (e.g. java.lang.String -> String)
-        if (type.startsWith("java.lang.")) {
-            type = type.substring(10);
-        }
+        String type = getSimplifiedType(var.type);
 
         Color typeColor = new JBColor(new Color(0, 0, 128), new Color(204, 120, 50));
         doc.insertString(doc.getLength(), type + " ", getStyle(typeColor, false));
@@ -108,12 +178,16 @@ public class VariableDisplayPanel extends JBPanel<VariableDisplayPanel> {
         String displayValue = formatValue(var.value, type);
 
         // 3. Equals sign
-        if (!displayValue.equals("") && !displayValue.contains("Collecting data") && !displayValue.contains("size =")) doc.insertString(doc.getLength(), " = ", getStyle(JBColor.foreground(), false));
+        if (!displayValue.equals("") && !displayValue.contains("Collecting data") && !displayValue.contains("size =")) {
+            doc.insertString(doc.getLength(), " = ", getStyle(JBColor.foreground(), false));
+        }
 
         // 4. Value (Syntax highlighted)
         Color valueColor = getValueColor(var.value, type);
         if (!displayValue.contains("Collecting data") && !displayValue.contains("size =")) {
             doc.insertString(doc.getLength(), displayValue + ";\n", getStyle(valueColor, false));
+        } else {
+            doc.insertString(doc.getLength(), "\n", getStyle(JBColor.foreground(), false));
         }
     }
 
