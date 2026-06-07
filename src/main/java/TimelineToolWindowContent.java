@@ -41,7 +41,7 @@ public class TimelineToolWindowContent {
         gbc.insets = JBUI.insets(5);
 
         // Title
-        JBLabel titleLabel = new JBLabel("Timeline Debugger Tracker");
+        JBLabel titleLabel = new JBLabel("StateLens");
         titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 16f));
         mainPanel.add(titleLabel, gbc);
 

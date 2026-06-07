@@ -4,7 +4,7 @@
     <name>alltechplugin</name>
     <vendor>notabot5</vendor>
     <description><![CDATA[
-        <p><b>Timeline Debugger Tracker</b> logs debugger events and variable states during debugging sessions.</p>
+        <p><b>StateLens</b> logs debugger events and variable states during debugging sessions.</p>
         <p>Track breakpoint pauses, variable values, and debugging timeline in an easy-to-parse JSON format.</p>
     ]]></description>
 
@@ -16,9 +16,9 @@
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow
                 factoryClass="TimelineToolWindowFactory"
-                id="Timeline Tracker"
+                id="StateLens"
                 anchor="left"
-                icon="AllIcons.Actions.StartDebugger"/>
+                icon="/StateLens.png"/>
     </extensions>
 
     <actions>
