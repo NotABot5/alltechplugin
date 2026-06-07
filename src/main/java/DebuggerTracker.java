@@ -34,7 +34,7 @@ public class DebuggerTracker {
         System.out.println("Iteration counters reset");
     }
 
-    public static void attach(Project project, Runnable onSessionStopped) {
+    public static void attach(Project project, Runnable onSessionStopped, boolean isAuto) {
         detach();
         TimelineLogger.enableLogging();
         resetIterationCounters();
@@ -46,14 +46,22 @@ public class DebuggerTracker {
                     @Override
                     public void processStarted(@NotNull XDebugProcess debugProcess) {
                         XDebugSession session = debugProcess.getSession();
-                        attachToSession(session, onSessionStopped);
+                        if(isAuto) {
+                            attachToSession(session, onSessionStopped);
+                        } else {
+                            attachToSessionManual(session, onSessionStopped);
+                        }
                     }
                 }
         );
 
         XDebugSession currentSession = XDebuggerManager.getInstance(project).getCurrentSession();
         if (currentSession != null) {
-            attachToSession(currentSession, onSessionStopped);
+            if(isAuto) {
+                attachToSession(currentSession, onSessionStopped);
+            } else {
+                attachToSessionManual(currentSession, onSessionStopped);
+            }
         }
     }
 
@@ -96,6 +104,36 @@ public class DebuggerTracker {
                 if (onSessionStopped != null) {
                     ApplicationManager.getApplication().invokeLater(onSessionStopped);
                 }
+                activeSessions.remove(session);
+            }
+        };
+
+        session.addSessionListener(listener);
+    }
+
+    private static void attachToSessionManual(XDebugSession session, Runnable onSessionStopped) {
+        if (activeSessions.contains(session)) return;
+        activeSessions.add(session);
+
+        XDebugSessionListener listener = new XDebugSessionListener() {
+            @Override
+            public void sessionPaused() {
+                String timestamp = String.valueOf(System.currentTimeMillis());
+                captureVariables(session, timestamp, () -> {
+                    // In manual mode, don't auto-resume - let the user control execution
+                });
+            }
+
+            @Override
+            public void sessionResumed() {
+                TimelineLogger.log("{\"event\":\"resumed\",\"timestamp\":" + System.currentTimeMillis() + "}");
+            }
+
+            @Override
+            public void sessionStopped() {
+                TimelineLogger.log("{\"event\":\"stopped\",\"timestamp\":" + System.currentTimeMillis() + "}");
+                // In manual mode, don't call onSessionStopped - keep the tracker active
+                // for subsequent debug sessions
                 activeSessions.remove(session);
             }
         };
